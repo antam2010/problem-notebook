@@ -113,3 +113,39 @@ describe("previewProposal", () => {
     expect(result.proposal.problems).toEqual([{ problem: "세포는 생명의 단위다", answer: "참", blankAnswers: [], selected: true }]);
   });
 });
+
+describe("previewProposal 용어", () => {
+  const termsReply = "붙여넣은 원문에서 용어 초안을 만들었어요. 초안에서 용어와 뜻을 확인해 주세요.";
+  const noTermsReply = "'용어: 뜻' 형식의 줄을 찾지 못했어요. 한 줄에 하나씩 '용어: 뜻'으로 적어 주세요.";
+
+  it("명령에 용어 낱말이 있으면 `용어: 뜻` 줄을 terms에 담고 다른 칸은 그대로 둔다", () => {
+    const proposal = proposalWith();
+    const result = previewProposal("광합성: 양분 만들기\n세포: 기본 단위", "용어 정리", proposal);
+
+    expect(result.reply).toBe(termsReply);
+    expect(result.proposal).toEqual({
+      ...proposal,
+      terms: [
+        { word: "광합성", definition: "양분 만들기", selected: true },
+        { word: "세포", definition: "기본 단위", selected: true },
+      ],
+    });
+    expect(result.proposal.exam).toBe(exam);
+  });
+
+  it("용어 줄이 하나도 없으면 형식 안내와 받은 proposal을 그대로 돌려준다", () => {
+    const proposal = proposalWith();
+    const result = previewProposal("콜론 없는 글", "단어 뜻 정리", proposal);
+
+    expect(result.reply).toBe(noTermsReply);
+    expect(result.proposal).toBe(proposal);
+  });
+
+  it("이미 용어가 있으면 카드 수정 안내와 받은 proposal을 그대로 돌려준다", () => {
+    const proposal = proposalWith({ terms: [{ word: "세포", definition: "", selected: true }] });
+    const result = previewProposal("광합성: 양분", "용어 정리", proposal);
+
+    expect(result.reply).toBe(editInCardReply);
+    expect(result.proposal).toBe(proposal);
+  });
+});

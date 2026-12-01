@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { emptyDraft, previewProposal, type Draft, type Proposal } from "../app/assistant-model";
+import { modules } from "../app/assistant-modules";
+import { generateDraft } from "./assistant-generate";
+
+// 가짜 모델(send)을 넣어 도우미 초안 만들기를 확인한다. 실제 네트워크 호출은 없다.
+const id = "11111111-1111-4111-8111-111111111111";
+const noteId = "22222222-2222-4222-8222-222222222222";
+const examId = "33333333-3333-4333-8333-333333333333";
+const config = { url: "http://model.test", model: "study-model" };
+
+type RequestBody = {
+  model: string;
+  messages: { role: string; content: unknown }[];
+  response_format: {
+    type: string;
+    json_schema: { name: string; strict: boolean; schema: { $schema?: string; properties: { proposal: { properties: object } } } };
+  };
+};
+
+function draftWith(command: string, proposal: Partial<Proposal> = {}, changes: Partial<Draft> = {}): Draft {
+  const empty = emptyDraft(id);
+  return {
+    ...empty, source: "원문", messages: [{ role: "user", content: command }],
+    proposal: { ...empty.proposal, ...proposal }, ...changes,
+  };
+}
+
+// 정해 둔 답을 돌려주는 가짜 모델이다. 받은 주소·헤더·본문을 calls에 남긴다.
+function fakeModel(answer: object | string, status = 200) {
+  const calls: { url: string; headers: Record<string, string>; body: RequestBody }[] = [];
+  const send: typeof fetch = async (input, init) => {
+    calls.push({ url: String(input), headers: init?.headers as Record<string, string>, body: JSON.parse(String(init?.body)) });
+    const content = typeof answer === "string" ? answer : JSON.stringify(answer);
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status });
+  };
+  return { send, calls };
+}
+
+const termAnswer = { reply: "정리했어요", proposal: { terms: [{ word: "광합성", definition: "양분 만들기" }] } };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("generateDraft", () => {
+  it.each([{}, { url: "http://model.test" }, { model: "study-model" }])(
+    "주소나 모델 이름이 없으면 모델을 부르지 않고 규칙 모드로 만든다: %o",
+    async (partial) => {
+      const draft = draftWith("용어 정리", {}, { source: "광합성: 양분 만들기" });
+      const { send, calls } = fakeModel(termAnswer);
+
+      const result = await generateDraft(draft, partial, send);
+
+      expect(result).toEqual(previewProposal(draft.source, "용어 정리", draft.proposal));
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("고른 칸(용어)의 지시문·결과 모양·지금 값만 보내고, 고르지 않은 칸은 손대지 않는다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T20:00:00Z")); // 서울은 다음 날 05:00
+    const lecture = { title: "강의", description: "", body: "본문", selected: false };
+    const draft = draftWith("용어 정리해 줘", { lecture, terms: [{ word: "광합성", definition: "", selected: false }] });
+    const { send, calls } = fakeModel({ reply: "정리했어요", proposal: { terms: [
+      { word: "광합성", definition: "양분 만들기" }, { word: "광합성", definition: "중복" }, { word: "엽록체", definition: "" },
+    ] } });
+
+    const result = await generateDraft(draft, config, send);
+
+    const [{ body }] = calls;
+    expect(body.model).toBe("study-model");
+    expect(body.response_format).toMatchObject({ type: "json_schema", json_schema: { name: "study_draft", strict: true } });
+    const { schema } = body.response_format.json_schema;
+    expect(schema.$schema).toBeUndefined();
+    expect(Object.keys(schema.properties.proposal.properties)).toEqual(["terms"]);
+    const system = String(body.messages[0].content);
+    expect(system).toContain(modules.term.prompt);
+    for (const other of [modules.lecture, modules.problem, modules.exam]) expect(system).not.toContain(other.prompt);
+    expect(JSON.parse(String(body.messages.at(-1)?.content))).toEqual({
+      today: "2026-12-02", source: "원문", command: "용어 정리해 줘",
+      proposal: { terms: [{ word: "광합성", definition: "" }] },
+    });
+
+    expect(result.reply).toBe("정리했어요");
+    expect(result.proposal.lecture).toBe(lecture);
+    // 중복은 처음 것만 남기고, 이미 있던 용어는 선택 상태를 유지한다.
+    expect(result.proposal.terms).toEqual([
+      { word: "광합성", definition: "양분 만들기", selected: false },
+      { word: "엽록체", definition: "", selected: true },
+    ]);
+  });
+
+  it.each(["http://model.test", "http://model.test/v1"])("주소 %s는 /v1/chat/completions로 보낸다", async (url) => {
+    const { send, calls } = fakeModel(termAnswer);
+
+    await generateDraft(draftWith("용어 정리"), { ...config, url }, send);
+
+    expect(calls[0].url).toBe("http://model.test/v1/chat/completions");
+  });
+
+  it("키가 있으면 Authorization을 붙이고, 없으면 붙이지 않는다", async () => {
+    const withKey = fakeModel(termAnswer);
+    const withoutKey = fakeModel(termAnswer);
+
+    await generateDraft(draftWith("용어 정리"), { ...config, key: "test-key" }, withKey.send);
+    await generateDraft(draftWith("용어 정리"), config, withoutKey.send);
+
+    expect(withKey.calls[0].headers.Authorization).toBe("Bearer test-key");
+    expect(withoutKey.calls[0].headers).not.toHaveProperty("Authorization");
+  });
+
+  it("사진이 있고 사진 모델이 설정돼 있으면 사진 모델에 사진을 함께 보낸다", async () => {
+    const image = "data:image/png;base64,AAAA";
+    const { send, calls } = fakeModel(termAnswer);
+
+    await generateDraft(draftWith("용어 정리", {}, { image }), { ...config, vision: "vision-model" }, send);
+
+    expect(calls[0].body.model).toBe("vision-model");
+    expect(calls[0].body.messages.at(-1)?.content).toEqual([
+      { type: "text", text: expect.stringContaining("\"command\":\"용어 정리\"") },
+      { type: "image_url", image_url: { url: image } },
+    ]);
+  });
+
+  it("이전 대화는 최근 10개만 보내고, 마지막 명령은 JSON 입력으로 바꿔 보낸다", async () => {
+    const messages: Draft["messages"] = Array.from({ length: 13 }, (_, i) => ({ role: "user", content: `말 ${i}` }));
+    messages[12] = { role: "user", content: "용어 정리" };
+    const { send, calls } = fakeModel(termAnswer);
+
+    await generateDraft(draftWith("용어 정리", {}, { messages }), config, send);
+
+    const sent = calls[0].body.messages;
+    expect(sent).toHaveLength(12);
+    expect(sent.slice(1, -1).map((message) => message.content)).toEqual(Array.from({ length: 10 }, (_, i) => `말 ${i + 2}`));
+  });
+
+  it("답이 ```json 울타리에 싸여 와도 읽는다", async () => {
+    const { send } = fakeModel("```json\n" + JSON.stringify(termAnswer) + "\n```");
+
+    const result = await generateDraft(draftWith("용어 정리"), config, send);
+
+    expect(result.proposal.terms).toEqual([{ word: "광합성", definition: "양분 만들기", selected: true }]);
+  });
+
+  it("문제 칸: 띄어쓰기만 다른 같은 문제면 기존 연결과 선택 상태를 되살리고, 강의 선택 상태도 유지한다", async () => {
+    const draft = draftWith("강의 필기와 문제 정리", {
+      lecture: { title: "옛 강의", description: "", body: "옛 본문", selected: false },
+      problems: [{ problem: "()는 둥글다", answer: "", blankAnswers: [""], selected: false, existingId: noteId }],
+    });
+    const { send } = fakeModel({ reply: "ok", proposal: {
+      lecture: { title: "새 강의", description: "", body: "새 본문" },
+      problems: [
+        { problem: "()는  둥글다", answer: "", blankAnswers: ["지구"] },
+        { problem: "새 문제", answer: "답", blankAnswers: [] },
+      ],
+    } });
+
+    const { proposal } = await generateDraft(draft, config, send);
+
+    expect(proposal.lecture).toEqual({ title: "새 강의", description: "", body: "새 본문", selected: false });
+    expect(proposal.problems).toEqual([
+      { problem: "()는  둥글다", answer: "", blankAnswers: ["지구"], selected: false, existingId: noteId },
+      { problem: "새 문제", answer: "답", blankAnswers: [], selected: true },
+    ]);
+  });
+
+  it.each([
+    ["2026-12-15", examId],
+    ["2026-12-16", undefined],
+  ])("시험 칸: 이름과 날짜(%s)가 그대로일 때만 기존 시험 연결을 유지한다", async (date, expected) => {
+    const draft = draftWith("시험 날짜 확인", { exam: { title: "중간고사", date: "2026-12-15", existingId: examId } });
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [], exam: { title: "중간고사", date } } });
+
+    const { proposal } = await generateDraft(draft, config, send);
+
+    expect(proposal.exam?.date).toBe(date);
+    expect(proposal.exam?.existingId).toBe(expected);
+  });
+
+  it("빈칸 수와 답 개수가 맞지 않는 답은 거절한다", async () => {
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [{ problem: "()는 둥글다", answer: "", blankAnswers: [] }] } });
+
+    await expect(generateDraft(draftWith("문제 정리"), config, send)).rejects.toThrow("빈칸 수와 답 개수를 맞춰 주세요.");
+  });
+
+  it("고른 칸이 빠진 답은 거절한다", async () => {
+    const { send } = fakeModel({ reply: "ok", proposal: {} });
+
+    await expect(generateDraft(draftWith("용어 정리"), config, send)).rejects.toMatchObject({ name: "ZodError" });
+  });
+
+  it("JSON이 아닌 답은 거절한다", async () => {
+    const { send } = fakeModel("죄송해요, 정리할 수 없어요.");
+
+    await expect(generateDraft(draftWith("용어 정리"), config, send)).rejects.toThrow(SyntaxError);
+  });
+
+  it("모델 서버가 실패 상태를 돌려주면 LiteLLMRequestError로 알린다", async () => {
+    const { send } = fakeModel(termAnswer, 400);
+
+    await expect(generateDraft(draftWith("용어 정리"), config, send)).rejects.toMatchObject({ name: "LiteLLMRequestError" });
+  });
+});

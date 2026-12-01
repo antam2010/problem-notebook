@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { termKey } from "../../app/glossary-model";
 import { getConnection } from "../../db/postgres";
 import { closeDatabase, hasDatabase, newOwner } from "../../test/db";
 import { GET, POST } from "./assistant";
@@ -80,6 +81,20 @@ async function seedExam(position: number) {
   await sql`INSERT INTO exams (owner, id, title, exam_date, revision) VALUES (${owner}, ${examId}, '기말고사', '2026-12-20', 1)`;
   await sql`INSERT INTO exam_questions (owner, exam_id, note_id, position) VALUES (${owner}, ${examId}, ${noteId}, ${position})`;
   return examId;
+}
+
+async function seedTerm(user: string, word: string, definition: string) {
+  await getConnection()`INSERT INTO glossary (owner, id, word, normalized, definition, revision) VALUES (${user}, ${crypto.randomUUID()}, ${word}, ${termKey(word)}, ${definition}, 1)`;
+}
+
+// DB 정렬 규칙에 기대지 않도록 여기서 정렬한다.
+async function glossaryOf(user: string) {
+  const rows = await getConnection()`SELECT word, definition FROM glossary WHERE owner = ${user}`;
+  return rows.map(({ word, definition }) => `${word}: ${definition}`).sort();
+}
+
+function termsOnly(terms: { word: string; definition: string; selected: boolean }[]) {
+  return { lecture: null, problems: [], exam: null, terms };
 }
 
 describe.skipIf(!hasDatabase)("도우미 일괄 저장 (PostgreSQL)", () => {
@@ -179,5 +194,65 @@ describe.skipIf(!hasDatabase)("도우미 일괄 저장 (PostgreSQL)", () => {
     expect(await questionsOf(examId)).toEqual([{ problem: "기존 문제", position: 999 }]);
     expect(await examRevision(examId)).toBe(1);
     expect(await readDraft(id)).toMatchObject({ revision: 1, receipt: null });
+  });
+
+  it("용어 저장: 고른 용어만 용어사전에 넣고, 내 사전에 이미 있는 용어(대소문자 무시)는 덮어쓰지 않고 건너뛴다", async () => {
+    await seedTerm(owner, "DNA", "원래 뜻");
+    const proposal = termsOnly([
+      { word: "dna", definition: "새 뜻", selected: true },
+      { word: "세포", definition: "기본 단위", selected: true },
+      { word: "효소", definition: "고르지 않음", selected: false },
+    ]);
+    const id = await saveDraft(proposal);
+
+    const response = await commit(id, proposal);
+
+    expect(response.status).toBe(200);
+    expect(await draftOf(response)).toMatchObject({ revision: 2, receipt: { terms: 1, skippedTerms: 1 } });
+    expect(await glossaryOf(owner)).toEqual(["DNA: 원래 뜻", "세포: 기본 단위"]);
+  });
+
+  it("용어 저장: 다른 사용자의 같은 용어는 영향을 주지도 바뀌지도 않고, 그 사용자는 내 초안을 읽지 못한다", async () => {
+    const other = newOwner("assistant-other");
+    await seedTerm(other, "ATP", "남의 뜻");
+    const proposal = termsOnly([{ word: "ATP", definition: "에너지 화폐", selected: true }]);
+    const id = await saveDraft(proposal);
+
+    const response = await commit(id, proposal);
+
+    expect(await draftOf(response)).toMatchObject({ receipt: { terms: 1, skippedTerms: 0 } });
+    expect(await glossaryOf(owner)).toEqual(["ATP: 에너지 화폐"]);
+    expect(await glossaryOf(other)).toEqual(["ATP: 남의 뜻"]);
+
+    auth.user = { userId: other };
+    expect((await GET(new Request(`http://localhost/api/assistant?id=${id}`))).status).toBe(404);
+  });
+
+  it.each([
+    ["뜻이 빈 용어", [{ word: "리보솜", definition: " ", selected: true }],
+      "문제 본문과 빈칸별 답, 강의 제목, 시험 이름과 날짜, 용어와 뜻을 확인해 주세요."],
+    ["대소문자만 다른 같은 용어 두 번", [{ word: "dna", definition: "가", selected: true }, { word: "DNA", definition: "나", selected: true }],
+      "같은 용어가 두 번 선택됐어요. 항목을 확인해 주세요."],
+    ["아무 용어도 안 고름", [{ word: "리보솜", definition: "가", selected: false }], "저장할 항목을 선택해 주세요."],
+  ])("용어 저장 거절(%s): 400이고 용어사전과 초안에 아무것도 남기지 않는다", async (_, terms, error) => {
+    const proposal = termsOnly(terms);
+    const id = await saveDraft(proposal);
+
+    const response = await commit(id, proposal);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error });
+    expect(await glossaryOf(owner)).toEqual([]);
+    expect(await readDraft(id)).toMatchObject({ revision: 1, receipt: null });
+  });
+
+  it("용어 칸이 생기기 전에 저장된 초안은 terms를 빈 목록으로 읽는다", async () => {
+    const id = crypto.randomUUID();
+    const state = { id, revision: 1, updatedAt: 1, messages: [], source: "옛 원문", image: null,
+      proposal: { lecture: null, problems: [], exam: null }, job: null, receipt: null };
+    await getConnection()`INSERT INTO assistant_drafts (owner, id, state, title, revision, updated_at, status)
+      VALUES (${owner}, ${id}, ${JSON.stringify(state)}, '옛 초안', 1, 1, '작성 중')`;
+
+    expect(await readDraft(id)).toMatchObject({ source: "옛 원문", proposal: { terms: [] } });
   });
 });

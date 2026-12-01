@@ -15,6 +15,7 @@ const sql = {
   note: "INSERT INTO notes (owner, id, title, subject, problem, solution, answer, blank_answers, created_at, updated_at, revision) VALUES (?, ?, '', '', ?, '', ?, CAST(? AS jsonb), ?, ?, 1)",
   noteWithoutCast: "INSERT INTO notes (owner, id, title, subject, problem, solution, answer, blank_answers, created_at, updated_at, revision) VALUES (?, ?, '', '', ?, '', ?, ?, ?, ?, 1)",
   question: "INSERT INTO exam_questions (owner, exam_id, note_id, position) SELECT ?, ?, ?, (SELECT CASE WHEN COUNT(*) < 200 AND COALESCE(MAX(position), 0) < 999 THEN COALESCE(MAX(position), 0) + 1 END FROM exam_questions WHERE owner = ? AND exam_id = ?) WHERE NOT EXISTS (SELECT 1 FROM exam_questions WHERE owner = ? AND exam_id = ? AND note_id = ?)",
+  term: "INSERT INTO glossary (owner, id, word, normalized, definition, revision) VALUES (?, ?, ?, ?, ?, 1)",
 };
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -25,7 +26,7 @@ function stubUuids() {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => uuid(++count) as ReturnType<typeof crypto.randomUUID>);
 }
 
-function draftWith(proposal: Omit<Draft["proposal"], "terms">): Draft {
+function draftWith(proposal: Omit<Draft["proposal"], "terms">, terms: Draft["proposal"]["terms"] = []): Draft {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     revision: 2,
@@ -33,7 +34,7 @@ function draftWith(proposal: Omit<Draft["proposal"], "terms">): Draft {
     messages: [],
     source: "세포 단원 메모",
     image: null,
-    proposal: { ...proposal, terms: [] },
+    proposal: { ...proposal, terms },
     job: null,
     receipt: null,
   };
@@ -151,6 +152,27 @@ describe("assistantStore commit (DB 없음)", () => {
       sql: sql.noteWithoutCast,
       args: [owner, uuid(1), "()는 둥글다", "", "[\"지구\"]", updatedAt, updatedAt],
     });
+  });
+
+  // 덮어쓰기(ON CONFLICT)가 없어야 확인과 저장 사이에 같은 용어가 들어온 경우 전체가 되돌아간다.
+  it("용어: 내 사전에 있는 낱말만 확인해 건너뛰고, 새 용어만 덮어쓰기 없이 넣는다", async () => {
+    stubUuids();
+    const draft = draftWith({ lecture: null, problems: [], exam: null }, [
+      { word: "DNA", definition: "유전 물질", selected: true },
+      { word: "세포", definition: "기본 단위", selected: true },
+      { word: "고르지 않음", definition: "x", selected: false },
+    ]);
+    const { query, batch, store } = fakeStore(true);
+    query.mockResolvedValueOnce([{ normalized: "세포" }]);
+
+    const result = await store.commit(owner, draft);
+
+    expect(oneLine(query.mock.calls.map(([step]) => step))).toEqual([
+      { sql: "SELECT normalized FROM glossary WHERE owner = ? AND normalized IN (?, ?)", args: [owner, "dna", "세포"] },
+    ]);
+    expect(result.receipt).toEqual({ lecture: false, problems: 0, exams: false, terms: 1, skippedTerms: 1 });
+    // 첫 문장은 초안 갱신이다.
+    expect(oneLine(batch.mock.calls[0][0]).slice(1)).toEqual([{ sql: sql.term, args: [owner, uuid(1), "DNA", "dna", "유전 물질"] }]);
   });
 
   it("강의 본문의 `#` 제목 줄은 155블록까지만 제목 블록이 되고, 나머지 줄은 마지막 본문 블록에 남는다", async () => {
