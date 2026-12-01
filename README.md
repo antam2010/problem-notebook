@@ -80,7 +80,7 @@ docker compose up --build -d
 
 ## 타입 검사와 CI
 
-`npm run typecheck`는 `next typegen`으로 `next-env.d.ts`와 `.next/types/`의 경로 타입을 Next 형식으로 다시 만든 뒤 `tsc --noEmit`을 실행합니다. Sites 빌드(`npm run build`)를 하고 나면 이 생성 파일이 vinext 형식으로 바뀌어 있어 `tsc --noEmit`만 돌리면 TS2305 오류가 날 수 있습니다. Sites 빌드 뒤의 타입 검사는 `npm run typecheck`로 하면 되고, 생성 파일을 손으로 지울 필요는 없습니다. 커밋 전 훅의 `moai gate`가 같은 오류로 커밋을 막으면 `npm run typecheck`를 한 번 실행한 뒤 다시 커밋합니다.
+`npm run typecheck`는 `next typegen`으로 `next-env.d.ts`와 `.next/types/`의 경로 타입을 Next 형식으로 다시 만든 뒤 `tsc --noEmit`을 실행합니다. Sites 빌드(`npm run build`)를 하고 나면 이 생성 파일이 vinext 형식으로 바뀌어 있어 `tsc --noEmit`만 돌리면 TS2305 오류가 날 수 있습니다. Sites 빌드 뒤의 타입 검사는 `npm run typecheck`로 하면 되고, 생성 파일을 손으로 지울 필요는 없습니다. 커밋 전 훅의 `moai gate`는 지금 판(moai-adk 3.1.2)에서 `npx eslint .`과 `npm test`를 실행하고, 타입 검사는 하지 않습니다(설정에 켜져 있는 ast-grep 검사 단계가 실제로 도는지는 확인하지 못했습니다). 이 `eslint .`에는 경고 상한이 없어서, 경고 9건 상한은 `npm run lint`와 CI에서만 적용됩니다. 다른 판의 `moai gate`가 TS2305 오류로 커밋을 막으면 `npm run typecheck`를 한 번 실행한 뒤 다시 커밋합니다.
 
 CI(`.github/workflows/ci.yml`)는 `main` push와 pull request마다 `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage`(PostgreSQL 18 서비스 컨테이너) → `npm run build:node` → `npm run build`를 차례로 실행하고, 별도 잡에서 레지스트리에 올리지 않고 Docker 이미지를 빌드만 합니다.
 

@@ -1,6 +1,6 @@
 # 코드맵: 모듈 목록
 
-> 상태: **현황 분석 기준** (2026-11-30). 줄 수는 `wc -l` 결과이고, "가져오는 곳"은 import 검색 결과다.
+> 상태: **현황 분석 기준** (2026-11-30). 줄 수는 `wc -l` 결과이고, "가져오는 곳"은 import 검색 결과다. 줄 수와 가져오는 곳은 운영 파일 기준이며, 2026-12-01(로드맵 1)에 생긴 테스트·CI 파일은 §7에 따로 적었다.
 >
 > 함께 보는 문서: `overview.md`, `dependencies.md`, `entry-points.md`, `data-flow.md`, `../structure.md`.
 
@@ -121,6 +121,7 @@
 | 파일 | 내용 |
 |---|---|
 | `scripts/migrate-postgres.mjs` | PostgreSQL 마이그레이션. advisory lock을 잡고 `drizzle-postgres/`를 적용한다. 운영 이미지에 들어가는 유일한 스크립트다(`Dockerfile:16`) |
+| `scripts/test-db.sh` | `npm run test:db`의 실행기. 일회용 `postgres:18-bookworm` 컨테이너를 `127.0.0.1`의 빈 포트에 띄워 그 주소를 `TEST_DATABASE_URL`로 넘기고 Vitest를 실행한다. 어떤 경로로 끝나든 컨테이너를 지운다(`scripts/test-db.sh:23-31`) |
 | `scripts/run-framework.mjs` | (Sites 전용) `npm run dev`·`build`의 실행기. 일반 환경은 vinext CLI, 관리형 Linux 환경은 Vite CLI나 `build-verified.sh`를 부른다(`scripts/run-framework.mjs:9-22`) |
 | `scripts/execution-profile.mjs`, `tool-environment.mjs`, `sites-env.mjs`, `sites-env.sh` | (Sites 전용) 실행 환경 판정, Wrangler·Miniflare 로그와 레지스트리 경로 기본값(`scripts/tool-environment.mjs:5-19`) |
 | `scripts/install-ci.mjs`, `install-ci.sh`, `npm-install.mjs`, `pnpm-install.mjs`, `install-pnpm.sh`, `build-verified.sh` | (Sites 전용) 관리형 환경의 설치·빌드 |
@@ -129,6 +130,10 @@
 | `vite.config.ts` | (Sites 전용) vinext·Cloudflare 플러그인, 런타임 교체 플러그인 |
 | `next.config.ts` | standalone 출력, `X-Powered-By` 끄기 |
 | `tsconfig.json` | `@notebook-runtime/*`, `@/*` 별칭 |
-| `eslint.config.mjs` | Next.js 규칙. UI 키트 파일에는 일부 규칙을 끈다 |
+| `eslint.config.mjs` | Next.js 규칙. 무시 목록에 테스트 산출물과 `.claude/`·`.moai/`를 넣고, `no-unused-vars`는 나머지 형제 속성과 `_`로 시작하는 인자를 무시한다(`eslint.config.mjs:8-26`). UI 키트 파일에는 일부 규칙을 끈다 |
 | `drizzle.postgres.config.ts`, `drizzle.config.ts` | 마이그레이션 생성 설정(PostgreSQL, D1) |
 | `Dockerfile`, `compose.yaml`, `deploy/k3s/*` | 이미지, 로컬 실행, 현재 k3s 배포(`../structure.md` §5) |
+| `vitest.config.ts` | 테스트 설정. Sites 빌드 설정을 불러오지 않고 Node 환경에서 `{app,runtime,db}/**/*.test.ts`만 실행한다. 커버리지 범위와 하한(줄 59, 함수 59, 분기 41, 문장 55)도 여기 있다(`vitest.config.ts:16-38`) |
+| `test/setup.ts`, `test/global-setup.ts`, `test/db.ts` | 테스트 공통 준비. 테스트 프로세스의 `DATABASE_URL`을 `TEST_DATABASE_URL`로 덮고, 테스트 전에 마이그레이션을 한 번 적용하며, DB 테스트마다 새 owner를 만들고 파일이 끝나면 연결 풀을 닫는다 |
+| `app/*.test.ts`, `runtime/*.test.ts`, `runtime/node/*.db.test.ts` | 지금 동작을 고정하는 테스트 6개 파일, 51개. `*.db.test.ts` 3개는 PostgreSQL 18이 있어야 돈다 |
+| `.github/workflows/ci.yml` | CI. 검증 잡과 Docker 이미지 빌드 잡(`entry-points.md` §6) |

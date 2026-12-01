@@ -2,7 +2,7 @@
 id: SPEC-INFRA-001
 title: "로드맵 ① 기반 정리 — lint 0건, Vitest 동작 고정 테스트, 두 빌드 CI, .dockerignore, PostgreSQL 18 정렬"
 version: "0.1.1"
-status: in-progress
+status: completed
 created: 2026-11-30
 updated: 2026-12-01
 author: antam2010

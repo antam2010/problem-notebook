@@ -1,6 +1,6 @@
 # 코드맵: 데이터 흐름
 
-> 상태: **현황 분석 기준** (2026-11-30). §1~§6은 현재 코드의 흐름이고, §7은 목표 흐름의 윤곽이다. §7의 세부는 AI 작업 큐 SPEC(로드맵 4)에서 확정한다.
+> 상태: **현황 분석 기준** (2026-11-30). §1~§6은 현재 코드의 흐름이고, §7은 목표 흐름의 윤곽이다. §7의 세부는 AI 작업 큐 SPEC(로드맵 4)에서 확정한다. §6의 테스트와 알려진 문제는 2026-12-01(로드맵 1)에 더했다.
 >
 > 함께 보는 문서: `overview.md`, `modules.md`, `dependencies.md`, `entry-points.md`, `../tech.md` §3.
 
@@ -110,6 +110,10 @@ sequenceDiagram
 3. 시험은 기존 시험이면 `revision`만 올리고, 새 시험이면 새로 만든다(`runtime/assistant-store.ts:76-83`).
 4. 새 문제를 `notes`에 넣고, 시험이 있으면 다음 출제 번호로 연결한다. 200문제나 번호 999를 넘으면 번호가 NULL이 되어 전체가 되돌아간다(`runtime/assistant-store.ts:84-98`).
 5. 실패하면 409와 안내 문구를 돌려주되, 다른 요청이 이미 저장을 끝냈으면 그 결과를 돌려준다(`runtime/assistant-service.ts:97-104`).
+
+PostgreSQL 18에서 이 흐름의 정상 경로(새 시험, 빈자리 있는 기존 시험)와 출제 번호 999 가드(409, 새 행 없음, receipt 없음)를 `runtime/node/assistant.db.test.ts`가 고정한다. SQL 문장 목록과 순서는 DB 없이 `runtime/assistant-store.test.ts`가 고정한다(2026-12-01).
+
+알려진 문제(SPEC-ASSIST-001 범위, 2026-12-01 PostgreSQL 18에서 확인): 서버가 시작된 뒤 drizzle 연결(`getDb()`)이 한 번도 초기화되지 않은 상태에서 commit이 먼저 일어나면, `notes.blank_answers`가 jsonb 배열이 아니라 jsonb 문자열로 저장된다. Node 저장 경로는 `getConnection()`만 쓰는데, postgres.js의 기본 jsonb 직렬화기가 `CAST(? AS jsonb)` 인자를 한 번 더 문자열로 감싸기 때문이다. 직렬화기 본체는 json 타입 정의의 `serialize: x => JSON.stringify(x)`이고(`node_modules/postgres/src/types.js:16-20`, jsonb 3802 포함), 이것을 타입별로 등록하는 곳은 `:205-206`이다. drizzle이 초기화되면 같은 연결의 직렬화기를 값을 그대로 넘기는 함수로 바꾸므로 배열로 저장된다(`node_modules/drizzle-orm/postgres-js/driver.js:21-22`). drizzle로 다시 읽으면 두 경우 모두 배열로 보여 화면에는 드러나지 않고, SQL로 직접 읽을 때만 모양이 다르다(SPEC-INFRA-001 `progress.md` §E.2 M1).
 
 ## 7. 목표: 작업 큐 흐름
 

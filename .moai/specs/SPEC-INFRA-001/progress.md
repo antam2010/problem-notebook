@@ -464,7 +464,88 @@
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-01T16:35:13+09:00
+sync_commit_sha: pending-backfill-sync-commit
+sync_parent_sha: baa27a025714c7455062a41f804dab11ee161f13
+sync_status: audit-ready
+b12_self_test_a: "CHANGELOG.md 없음(grep exit 2) → 중복 0, 새로 만듦"
+b12_self_test_b: "acceptance.md 고유 AC 16개 = CHANGELOG의 '인수 기준 16개'"
+b12_self_test_c: "CHANGELOG에 적은 저장소 경로 14개 모두 있음(ls)"
+changelog_entry_position: "CHANGELOG.md [Unreleased], 새 파일의 첫 항목"
+frontmatter_status_transitions:
+  spec.md: "in-progress → completed(implemented는 같은 sync 커밋 안에서 거침). updated는 2026-12-01 그대로"
+  plan.md: "frontmatter 없음, 해당 없음"
+  acceptance.md: "frontmatter 없음, 해당 없음"
+  progress.md: "frontmatter 없음, 해당 없음"
+canary_compliance_check: "해당 없음"
+sync_audit: "PASS 92.3, 막는 결함 0건. 막지 않는 지적 N1~N4·N6은 반영했고, N5(sync 커밋 전 drift)는 close 커밋 제목으로 해소한다. 보고서 .moai/reports/sync-audit/SPEC-INFRA-001-sync-review-1.md"
+```
+
+- `sync_complete_at`과 `sync_audit`은 독립 검사를 마친 뒤 sync 커밋 직전에 채웠다. 커밋은 자기 SHA를 알 수 없으므로, `sync_commit_sha`는 sync 커밋에 자리 표시만 두고 바로 뒤 기록 커밋에서 채운다.
+- 증거 폴더: `.moai/state/verify/70e428c1`(아래 `$S`).
+
+### 인수 기준 최종 판정
+
+- 1단계 15/15 통과(§E.3).
+- 2단계 AC-INFRA-016 통과. `gh run list --workflow ci.yml --branch main --limit 1 --json headSha,status,conclusion` → `[{"conclusion":"success","headSha":"baa27a025714c7455062a41f804dab11ee161f13","status":"completed"}]`. 실행 46578330986의 `Verify`와 `Docker build` 잡이 모두 성공했다 — `$S/ac-infra-016.txt`, `$S/ci-run-46578330986.log`
+- 합계 16/16(acceptance.md 기준).
+- CI의 테스트(`Test Files 6 passed (6)`, `Tests 51 passed (51)`)와 커버리지(문장 55.06, 분기 41.07, 함수 59.43, 줄 59.82)가 로컬 기준값과 같다. acceptance.md §4의 "1점 이상 차이 나면 CI 측정값으로 하한을 고친다"는 일어나지 않았다.
+- §E.3의 "오케스트레이터의 연속 3회 재확인과 최종 독립 검사는 아직이다"는 §F "미결 사용자 결정"의 D-2 재확인 기록과 최종 독립 검사 기록(sync-auditor PASS 87.9)으로 끝났다.
+
+### sync 단계 확인 (2026-12-01)
+
+| 확인 | 결과 | 증거 |
+|---|---|---|
+| lint(문서 반영 전, 오케스트레이터) | `npm run lint` exit 0, `✖ 9 problems (0 errors, 9 warnings)` | `$S/sync-lint.log` |
+| 타입 검사(문서 반영 전, 오케스트레이터) | `npm run typecheck` exit 0 | `$S/sync-typecheck.log` |
+| 테스트(문서 반영 전, 오케스트레이터) | `npm test` exit 0, `3 passed \| 3 skipped (6)`, `35 passed \| 16 skipped (51)` | `$S/sync-test.log` |
+| lint(문서 반영 뒤) | exit 0, `✖ 9 problems (0 errors, 9 warnings)` | `$S/sync-b-lint.log` |
+| README 검사(AC-INFRA-014 명령) | 아홉 패턴 모두 있음, `missing:` 0줄 | `$S/sync-b-readme.txt`, `$S/sync-b-readme-scripts.txt` |
+| 보호 파일 | `sha256sum -c .moai/state/verify/d05795c5/baseline.sha256` 13/13 `OK` | `$S/sync-b-protected.txt` |
+| SPEC lint | `moai spec lint .moai/specs/SPEC-INFRA-001/spec.md` → `No findings`, exit 0 | `$S/sync-b-spec-lint.txt` |
+| 새로 적은 인용 | 경로 33개 모두 있음, 인용한 줄의 내용 확인 | `$S/sync-b-citations.txt` |
+| 바뀐 파일 | 아래 "문서 동기화"의 12개, 스테이징 0 | `$S/sync-b-diff-stat.txt` |
+
+- 오케스트레이터 확인: run 단계 독립 검사(`.moai/reports/sync-audit/SPEC-INFRA-001-run-review-1.md`, PASS 87.9) 뒤로 추적 소스 파일은 바뀌지 않았다.
+- 의존성 점검 후속은 백로그 t4.
+
+### MX 태그 검증 (sync 하위 단계)
+
+- `git grep -nE "@MX:(NOTE|WARN|ANCHOR|TODO|DEBT)" -- . ':!.claude' ':!.moai' ':!CLAUDE.md'` → 5개(`test/setup.ts` WARN, `test/db.ts` ANCHOR, `test/global-setup.ts`·`vitest.config.ts`·`runtime/node/assistant.db.test.ts` NOTE). plan.md §I.2의 다섯 줄과 같다 — `$S/sync-b-mx.txt`
+- `test/db.ts` ANCHOR를 가져오는 파일은 3개(notes·study·assistant DB 테스트)라 기준(`fan_in_anchor: 3`)을 채운다. WARN과 ANCHOR에는 `@MX:REASON`이 있고, 다섯 태그 모두 `[AUTO]`, 한국어 설명, `@MX:SPEC: SPEC-INFRA-001`을 단다.
+- 보호 파일 13개의 `@MX:`는 0건이다. plan.md §I.3 후보 파일에는 달지 않았다.
+- 추가·제거·갱신 0, 주의 필요 0.
+
+### 계획과 실제의 차이 (sync 분석)
+
+| 분류 | 내용 | 처리 |
+|---|---|---|
+| 범위 확장 | D-2로 `scripts/test-db.sh`에 호스트 포트 응답 확인과, 응답이 없으면 새 포트로 컨테이너를 다시 띄우는 반복(처음 띄우는 것까지 합쳐 최대 3번)이 들어갔다(계획 약 40줄, 실제 106줄). 사용자 결정 D-2 | 기본값 l과 맞는다. 본문 변경 없음 |
+| 계획 밖 추가 | `npm install -D -E`가 간접 의존성 7개를 semver 범위 안에서 올렸다. 백로그 t3(D-1)이 생겼다. 계획 밖 파일은 0개다(§E.2 M4·D-2의 전체 해시 비교) | 두 빌드와 CI 통과 |
+| 미룬 항목 | 새 코드 85% 게이트(로드맵 ②, U3), E2·E4·E6·E7·E9·E10·E11(t2), 경고 9건, 독립 검사 제안 F1~F7·F12(사용자 결정), Sites 출제 번호 사본과 `git archive` 경로(제외 범위) | 계획대로 |
+| 구조 변화 | 새 폴더 `test/`, `.github/workflows/ci.yml`, 테스트 파일을 대상 옆에 두는 규칙(기본값 j). 커버리지 범위를 `app/{note,*-model}.ts`로 적었다(Vitest 5.1.2가 glob 없는 항목을 폴더로 바꾸기 때문이며, 측정 파일 집합은 기본값 k와 같다). 실행 주체를 general-purpose 에이전트로 바꿨다(§F) | 프로젝트 문서와 codemaps에 반영 |
+
+- spec.md·plan.md·acceptance.md 본문을 바꿔야 할 차이는 없다.
+- SPEC 본문의 `tech.md:NNN` 같은 줄 인용은 계획 단계 파일 기준이다. 이번 sync로 `tech.md`의 줄이 밀렸으므로, 그 인용은 `git show a6532b3:.moai/project/tech.md`로 본다. `product.md`는 줄 수가 그대로다.
+
+### 문서 동기화
+
+- 새 파일: `CHANGELOG.md`(`[Unreleased]`에 이 SPEC의 변경).
+- 고친 파일: `README.md`(83행의 `moai gate` 안내), `.moai/project/product.md`, `.moai/project/structure.md`, `.moai/project/tech.md`, `.moai/project/codemaps/`의 `dependencies.md`·`entry-points.md`·`modules.md`·`overview.md`·`data-flow.md`, 이 SPEC의 `spec.md`(frontmatter `status`만)와 `progress.md`(§E.4만).
+- codemaps는 다시 만들지 않았다. 운영 모듈 사이의 의존은 그대로이고, 운영 코드에서 테스트를 가져오는 곳이 없기 때문이다.
+- 백업: `.moai/backups/sync-20261201T155437/`(git 제외).
+- sync 보고서(로컬, git 제외): `.moai/reports/sync-audit/SPEC-INFRA-001-sync-report.md`, `.moai/reports/plan-html/SPEC-INFRA-001-sync.html`.
+
+### CI 첫 실행 관찰
+
+- 서비스 컨테이너 로그에 `FATAL: role "root" does not exist`가 5초마다 찍혔다(`$S/ci-run-46578330986.log` 880~883행). 인자 없는 `pg_isready` 상태 확인이 컨테이너의 OS 사용자 이름으로 접속하기 때문이며, 동작에는 영향이 없다. §E.2 M3 관찰 사항의 추론이 맞았고, 독립 검사 제안 F3과 같은 내용이다.
+- `actions/checkout@v7`은 `3d3c42e5aac5ba805825da76410c181273ba90b1`, `actions/setup-node@v7`은 `949feb2413d6458794dcd2491c4babbbce0c15c1`로 풀렸다. 독립 검사 제안 F1(SHA 고정)에 쓸 수 있는 값이다.
+
+### 후속
+
+- 백로그: t2(disable 주석으로 남긴 곳의 코드 개선), t3(D-1 jsonb), t4(의존성 점검 후속).
+- 독립 검사 제안 F1~F7·F12는 이번에도 반영하지 않았다(2026-12-01 사용자 결정).
 
 ## §G Run-phase Entry Gates
 

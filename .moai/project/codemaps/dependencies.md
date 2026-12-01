@@ -1,6 +1,6 @@
 # 코드맵: 의존 관계
 
-> 상태: **현황 분석 기준** (2026-11-30). 패키지 버전은 `package-lock.json` 기준이고, 내부 의존은 import 검색으로 확인했다. 버전과 쓰임새의 상세 표는 `../tech.md` §1에 있다.
+> 상태: **현황 분석 기준** (2026-11-30). 패키지 버전은 `package-lock.json` 기준이고, 내부 의존은 import 검색으로 확인했다. 버전과 쓰임새의 상세 표는 `../tech.md` §1에 있다. 테스트 도구와 테스트 쪽 의존은 2026-12-01(로드맵 1)에 더했다.
 >
 > 함께 보는 문서: `overview.md`, `modules.md`, `entry-points.md`, `data-flow.md`.
 
@@ -27,11 +27,11 @@ Node.js 기본 모듈은 `node:crypto`(`runtime/node/auth.ts:1`)와 `node:async_
 
 ### 개발 도구
 
-`typescript`, `eslint`, `eslint-config-next`, `drizzle-kit`, `tailwindcss`, `@tailwindcss/postcss`, `@types/node`, `@types/react`, `@types/react-dom`. 테스트 도구는 아직 없다.
+`typescript`, `eslint`, `eslint-config-next`, `drizzle-kit`, `tailwindcss`, `@tailwindcss/postcss`, `@types/node`, `@types/react`, `@types/react-dom`, 그리고 테스트 도구 `vitest`·`@vitest/coverage-v8`(둘 다 5.1.2로 정확히 고정, 2026-12-01 추가).
 
 ### 설치되어 있으나 화면에서 쓰지 않는 패키지
 
-UI 키트(`components/ui/`)만 쓰는 패키지 14개: `radix-ui`, `@base-ui/react`, `@shadcn/react`, `class-variance-authority`, `cmdk`, `embla-carousel-react`, `input-otp`, `next-themes`, `react-day-picker`, `react-hook-form`, `react-resizable-panels`, `recharts`, `sonner`, `vaul`. 어디서도 가져오지 않는 패키지 3개: `date-fns`, `@hookform/resolvers`, `tw-animate-css`. `clsx`와 `tailwind-merge`는 `lib/utils.ts`만 쓰고, `lib/utils.ts`는 UI 키트만 쓴다. ChatGPT Sites에서 쓸 수 있어 지우지 않고 두는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계)이다(`../tech.md` §1).
+UI 키트(`components/ui/`)만 쓰는 패키지 14개: `radix-ui`, `@base-ui/react`, `@shadcn/react`, `class-variance-authority`, `cmdk`, `embla-carousel-react`, `input-otp`, `next-themes`, `react-day-picker`, `react-hook-form`, `react-resizable-panels`, `recharts`, `sonner`, `vaul`. 어디서도 가져오지 않는 패키지 3개: `date-fns`, `@hookform/resolvers`, `tw-animate-css`. `clsx`와 `tailwind-merge`는 `lib/utils.ts`만 쓰고, `lib/utils.ts`는 UI 키트만 쓴다. ChatGPT Sites에서 쓸 수 있어 지우지 않고 둔다. 2026-11-30 SPEC-INFRA-001 계획 단계에서 확정했다(`../tech.md` §1).
 
 ## 2. 내부 모듈 의존 그래프
 
@@ -78,6 +78,10 @@ flowchart LR
   WK["worker/index.ts"] --> LC["lib/connector-context.ts"]
   WK --> VH["vinext/server/fetch-handler"]
 ```
+
+### 테스트(2026-12-01 추가)
+
+테스트 파일(`*.test.ts`)과 공통 준비 코드(`test/`)는 운영 모듈을 가져오기만 하고, 운영 코드에서 테스트 쪽을 가져오는 곳은 없다(import 검색 0건). DB 테스트 3개는 `test/db.ts`를 거쳐 `db/postgres/index.ts`의 연결을 쓰고, 파일마다 맨 위에서 `runtime/node/auth`를 mock해 owner를 나눈다. `vitest.config.ts`는 Sites 빌드 설정(`vite.config.ts`)을 불러오지 않으므로, 테스트는 별칭 `@notebook-runtime/*`가 가리키는 Node 런타임을 그대로 쓴다.
 
 ## 3. 의존 규칙
 

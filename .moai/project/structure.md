@@ -1,6 +1,6 @@
 # 문제노트 구조 문서
 
-> 상태: **현황 분석 기준** (2026-11-30). 저장소에는 아직 커밋이 없고 SPEC도 없다. §1~§4는 현재 코드를 적었고, §5·§6은 현재 구성과 목표 구성을 나란히 적었다. 목표 구성 가운데 `.moai/project/interview.md`(이하 `interview.md`)에 기록된 것은 사용자 결정이고 줄 번호를 붙였다. 그 밖의 세부는 오케스트레이터의 권장안이며 "권장안 (출처: 2026-11-30 분석 보고, 확정 시점: …)"으로 표시했다. 권장안은 확정 시점에 적은 SPEC의 계획 단계에서 사용자 확인을 거쳐 확정한다. 미결 항목(`OI-nn`) 목록은 `product.md` §8에 있다.
+> 상태: **현황 분석 기준** (2026-11-30), **로드맵 1 반영** (2026-12-01). 2026-12-01에 로드맵 1(SPEC-INFRA-001)을 마치고 커밋 두 개를 `origin/main`에 올렸다. 그때 바뀐 테스트·CI·Docker·PostgreSQL 관련 사실만 고쳐 적었다. §1~§4는 현재 코드를 적었고, §5·§6은 현재 구성과 목표 구성을 나란히 적었다. 목표 구성 가운데 `.moai/project/interview.md`(이하 `interview.md`)에 기록된 것은 사용자 결정이고 줄 번호를 붙였다. 그 밖의 세부는 오케스트레이터의 권장안이며 "권장안 (출처: 2026-11-30 분석 보고, 확정 시점: …)"으로 표시했다. 권장안은 확정 시점에 적은 SPEC의 계획 단계에서 사용자 확인을 거쳐 확정한다. 미결 항목(`OI-nn`) 목록은 `product.md` §8에 있다.
 >
 > 함께 보는 문서: `product.md`(기능·로드맵·미결 항목), `tech.md`(기술 스택·아키텍처 결정·품질 기준), `codemaps/`(모듈 의존 관계·진입점·데이터 흐름).
 
@@ -21,7 +21,10 @@ problem-notebook/
 ├── db/                         # postgres/ (Node용 PostgreSQL), index.ts·schema.ts (Sites 전용 D1)
 ├── drizzle-postgres/           # PostgreSQL 마이그레이션 SQL 2개
 ├── drizzle/                    # (Sites 전용) D1 마이그레이션 SQL 5개
-├── scripts/                    # migrate-postgres.mjs, (Sites 전용) 설치·빌드·미리보기 스크립트
+├── scripts/                    # migrate-postgres.mjs, test-db.sh(일회용 PostgreSQL 18로 DB 테스트),
+│                               #   (Sites 전용) 설치·빌드·미리보기 스크립트
+├── test/                       # 테스트 공통 준비: setup.ts(DATABASE_URL 덮기), global-setup.ts(마이그레이션),
+│                               #   db.ts(owner 분리·연결 풀 닫기)
 ├── deploy/k3s/                 # 현재 k3s 매니페스트와 deploy.sh (server-mini2로 옮길 대상)
 ├── worker/index.ts             # (Sites 전용) Cloudflare Worker 진입점. AI 작업 워커가 아니다
 ├── lib/                        # (Sites 전용) 커넥터 연동, UI 키트용 utils.ts
@@ -30,7 +33,7 @@ problem-notebook/
 ├── vendor/                     # shadcn Tailwind CSS 원본과 라이선스. 가져오는 파일이 없다
 ├── public/                     # favicon.svg, study-sheep.webp(양 캐릭터)
 ├── examples/d1/                # (Sites 전용) 스타터 예제. tsconfig가 제외한다
-├── .github/                    # label-sync.yml 워크플로, 라벨·브랜치 보호 템플릿,
+├── .github/                    # ci.yml(CI)·label-sync.yml 워크플로, 라벨·브랜치 보호 템플릿,
 │                               #   actions/detect-language/action.yml(언어 판별 composite 액션)
 ├── .git_hooks/                 # MoAI pre-commit·pre-push 원본
 ├── .openai/hosting.json        # (Sites 전용) D1 바인딩 이름 DB
@@ -42,6 +45,7 @@ problem-notebook/
 ├── next.config.ts              # standalone 출력
 ├── vite.config.ts              # (Sites 전용) vinext·Cloudflare 빌드, 런타임 교체 플러그인
 ├── tsconfig.json               # @notebook-runtime/* 별칭
+├── vitest.config.ts            # 테스트 설정: Node 환경, 커버리지 범위와 하한
 ├── drizzle.postgres.config.ts  # PostgreSQL 스키마 → drizzle-postgres/
 ├── drizzle.config.ts           # (Sites 전용) D1 스키마 → drizzle/
 ├── cloudflare-env.d.ts         # (Sites 전용) Worker 바인딩 타입
@@ -53,11 +57,13 @@ problem-notebook/
 └── README.md, CLAUDE.md
 ```
 
-빌드 산출물과 설치 결과인 `.next/`, `dist/`(Sites 빌드 출력), `.wrangler/`, `node_modules/`, `tsconfig.tsbuildinfo`, `next-env.d.ts`는 git에서 제외된다(`.gitignore:2`, `:13-14`, `:17-18`, `:35`).
+빌드 산출물과 설치 결과인 `.next/`, `dist/`(Sites 빌드 출력), `.wrangler/`, `node_modules/`, `tsconfig.tsbuildinfo`, `next-env.d.ts`와 테스트 산출물 `coverage/`, `.vitest/`는 git에서 제외된다(`.gitignore:2`, `:13-14`, `:17-18`, `:21-22`, `:36`).
+
+테스트 파일은 대상 파일 옆에 `<이름>.test.ts`로 두고, PostgreSQL이 있어야 도는 테스트는 `<이름>.db.test.ts`로 이름을 붙인다. 2026-12-01 기준 `app/`에 2개, `runtime/`에 1개, `runtime/node/`에 3개가 있다(SPEC-INFRA-001 기본값 j).
 
 | 영역 | 무엇인가 | 근거 |
 |---|---|---|
-| UI 키트 | `components/ui/` 61개 파일과 `hooks/use-mobile.ts`, `lib/utils.ts`. `app/`·`features/`에서 하나도 가져오지 않는다. ChatGPT Sites에서 쓸 수 있어 지우지 않고 두는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계)이다 | `tech.md` §1 |
+| UI 키트 | `components/ui/` 61개 파일과 `hooks/use-mobile.ts`, `lib/utils.ts`. `app/`·`features/`에서 하나도 가져오지 않는다. ChatGPT Sites에서 쓸 수 있어 지우지 않고 둔다. 2026-11-30 SPEC-INFRA-001 계획 단계에서 확정했다(SPEC-INFRA-001 `spec.md` §2.3 가정 a) | `tech.md` §1 |
 | Sites 커넥터 | `lib/connector*`, `components/connector-error.tsx`, `scripts/connector-preview/`, `scripts/vite/connector-preview-plugin.mjs`. Worker 진입점만 커넥터 문맥을 연결하고(`worker/index.ts:6-27`), 화면에서는 쓰지 않는다 | `codemaps/modules.md` |
 | 스타터 예제 | `examples/d1/`은 Sites 스타터의 D1 예제다. 앱과 다른 `notes` 스키마를 쓴다(`examples/d1/db/schema.ts:4-8`) | `tsconfig.json:46` |
 
@@ -215,12 +221,12 @@ erDiagram
 | 구성 | 내용 | 근거 |
 |---|---|---|
 | `Dockerfile` | `node:24-bookworm-slim` 2단계 빌드. 빌드 단계는 `npm ci` 뒤 `npm run build:node`, 실행 단계는 standalone 출력·정적 파일·`public/`·`drizzle-postgres/`·마이그레이션 스크립트와 `postgres`·`drizzle-orm` 모듈만 복사한다. `USER node`, 포트 3000, 시작 명령은 마이그레이션 후 `node server.js` | `Dockerfile:1-21` |
-| `compose.yaml` | 앱과 `postgres:17-bookworm` 두 서비스. 앱 포트는 `${NOTEBOOK_BIND:-127.0.0.1}:${NOTEBOOK_PORT:-8080}`, DB는 이름 있는 볼륨 `postgres_data`, 앱은 DB 상태 확인이 통과한 뒤 시작한다 | `compose.yaml:1-35` |
+| `compose.yaml` | 앱과 `postgres:18-bookworm` 두 서비스. 앱 포트는 `${NOTEBOOK_BIND:-127.0.0.1}:${NOTEBOOK_PORT:-8080}`이다. DB는 이름 있는 볼륨 `postgres_data`를 `/var/lib/postgresql`에 붙인다(2026-12-01 전에는 17 이미지와 `/var/lib/postgresql/data`). 앱은 DB 상태 확인이 통과한 뒤 시작한다 | `compose.yaml:1-35` |
 | `deploy/k3s/deployment.yaml` | 복제본 1개, init 컨테이너 `migrate`, `/api/healthz` 시작·준비 확인과 TCP 생존 확인, 비루트 실행. 이미지 자리는 `example.invalid/problem-notebook:unconfigured` | `deploy/k3s/deployment.yaml:8`, `:25-28`, `:94-111` |
 | `deploy/k3s/service.yaml` | ClusterIP, 포트 80 → 컨테이너 `http` | `deploy/k3s/service.yaml:8-14` |
 | `deploy/k3s/deploy.sh` | 네임스페이스와 이미지 태그를 검사하고 `:latest`를 거부한다. `--render`는 YAML만 출력하고, 적용 시 Secret `problem-notebook`이 있는지 확인한 뒤 롤아웃을 기다린다 | `deploy/k3s/deploy.sh:9-19`, `:28-37` |
 
-README의 이미지 빌드 절차는 `git archive HEAD | docker build`다(`README.md:51-55`). 커밋이 없는 지금은 `HEAD`가 없어 이 절차가 실패한다. 외부 접속 경로는 아직 없고, README는 포트 포워딩으로 접속하는 방법만 안내한다(`README.md:72-75`).
+README의 이미지 빌드 절차는 `git archive HEAD | docker build`다(`README.md:108-113`). 2026-12-01부터 커밋이 있어 `HEAD`를 쓸 수 있지만, 이 경로로 이미지를 빌드해 본 적은 없다. Docker 빌드 컨텍스트에서 뺄 파일은 `.dockerignore`가 정하고, CI의 `Docker build` 잡이 빌드 컨텍스트 검사와 함께 이미지를 빌드한다(`.github/workflows/ci.yml:82-110`). 외부 접속 경로는 아직 없고, README는 포트 포워딩으로 접속하는 방법만 안내한다(`README.md:130`, `:133`).
 
 ### 목표
 
@@ -241,7 +247,7 @@ flowchart LR
   B["브라우저"] -->|"HTTP Basic"| P["proxy.ts"]
   P --> A["app/api/*"]
   A --> RN["runtime/node/*"]
-  RN --> PG[("PostgreSQL: compose는 17")]
+  RN --> PG[("PostgreSQL: compose는 18")]
   RN -.->|"after(): 응답 뒤 같은 프로세스에서 호출"| LL["LiteLLM Proxy"]
 ```
 
@@ -277,20 +283,20 @@ flowchart LR
 
 ## 7. Git 현황
 
-2026-11-30 확인 결과다.
+2026-12-01 sync 커밋 전에 확인한 결과다. 2026-11-30에는 커밋이 없었고, 원격이 비어 있었으며, 저장소의 `.gitignore`에 MoAI 항목이 없었다.
 
-- 브랜치는 `main` 하나이고 커밋이 없다(`git log`가 "does not have any commits yet"을 출력).
-- 원격 `origin`은 `git@github.com:antam2010/problem-notebook.git`이며 비어 있다(`git ls-remote origin` 출력 없음, 종료 코드 0).
-- 저장소의 `.gitignore`(47줄)에는 MoAI 항목이 없다. `.claude/settings.local.json`은 이 PC의 전역 git 무시 설정(`~/.config/git/ignore:1`)으로만 빠지고, `.moai/state/`·`.moai/cache/`·`.moai/logs/`와 `.claude/settings.local.json.lock`은 무시되지 않는다(`git check-ignore -v` 결과). 지금 상태로 전부 추가하면 검증 기록과 런타임 상태가 첫 커밋에 섞인다.
-- 런타임 상태 디렉터리(`config-cache.json`, `context-usage.json`, `github/counts.json`)는 도구를 실행한 위치를 기준으로 생겨서, 저장소 최상위가 아닌 하위 디렉터리에도 `.moai/state/`가 따로 생길 수 있다. 2026-11-30 세션에서 `.moai/project/`, `.moai/config/sections/`, `.claude/skills/moai/workflows/`, `.moai/state/verify/bf7c1846/` 아래에 생긴 것을 확인하고 지웠다(각각 다시 만들어지는 캐시 파일 3개). `.gitignore`에서 가운데에 `/`가 든 패턴(`.moai/state/`)은 저장소 최상위 기준으로만 맞으므로, 하위 경로까지 거르려면 `**/.moai/state/`처럼 적어야 한다.
-- `.dockerignore`(10줄)는 `.claude`, `.moai`, `.github`, `examples`, `deploy`를 빼지 않는다(`.dockerignore:1-10`). 그래서 이 디렉터리들이 빌드 문맥에 들어가고, 빌드 단계의 `COPY . .`(`Dockerfile:6`)로 빌드용 이미지 안에 복사된다. 실행 단계는 정해진 경로만 복사한다(`Dockerfile:12-18`). `.dockerignore` 정리는 로드맵 1에서 한다.
+- 브랜치는 `main` 하나다. sync 커밋 전(2026-12-01) 기준 커밋은 두 개였다. 첫 커밋 `a6532b3`은 MoAI 도구 설정과 SPEC 문서를, `baa27a0`은 앱 코드와 로드맵 1 변경을 담았다.
+- 원격 `origin`은 `git@github.com:antam2010/problem-notebook.git`이다. sync 커밋 전(2026-12-01) 기준 원격 `main`은 `baa27a0`과 같았다(`git ls-remote --heads origin`).
+- 저장소의 `.gitignore`(89줄)에는 테스트 산출물(`:20-22`)과 MoAI·Claude Code 로컬 파일(`:50-89`) 항목이 있다. 런타임 상태·캐시·로그, 로컬 감사 보고서, `.claude/settings.local.json`, `.claude/settings.local.json.lock`, `.claude/agent-memory/`가 커밋에 섞이지 않는다.
+- 런타임 상태 디렉터리(`config-cache.json`, `context-usage.json`, `github/counts.json`)는 도구를 실행한 위치를 기준으로 생겨서, 저장소 최상위가 아닌 하위 디렉터리에도 `.moai/state/`가 따로 생길 수 있다. 2026-11-30 세션에서 `.moai/project/`, `.moai/config/sections/`, `.claude/skills/moai/workflows/`, `.moai/state/verify/bf7c1846/` 아래에 생긴 것을 확인하고 지웠다(각각 다시 만들어지는 캐시 파일 3개). `.gitignore`에서 가운데에 `/`가 든 패턴(`.moai/state/`)은 저장소 최상위 기준으로만 맞으므로, 하위 경로까지 거르려고 `**/.moai/state/`로 적었다(`.gitignore:76`). 2026-12-01에는 `.moai/specs/SPEC-INFRA-001/` 아래에도 같은 폴더가 생긴 것을 확인했고, 이 규칙으로 무시된다.
+- `.dockerignore`(52줄)는 MoAI·Claude Code 도구 파일, 저장소 관리 파일(`.github`, `.git_hooks`), 루트의 `*.md`, `deploy`·`examples`·`vendor`, 생성물과 테스트 산출물, 그리고 어느 깊이에 있든 로컬 비밀 파일(`**/.env*`, `**/.dev.vars*`, `**/*.pem`)을 뺀다(`.dockerignore:5-52`). `next build`의 타입 검사에 필요한 `.openai/`, `scripts/`, Sites 전용 파일과 테스트 파일은 남긴다(`:1-3`). 빌드 단계의 `COPY . .`(`Dockerfile:6`)는 이렇게 줄인 빌드 컨텍스트를 복사하고, 실행 단계는 정해진 경로만 복사한다(`Dockerfile:12-18`). 2026-11-30에는 10줄이라 이 디렉터리들이 빌드용 이미지에 들어갔다.
 - `.git/hooks/`에 `.git_hooks/`와 내용이 같은 pre-commit·pre-push가 설치되어 있어, 커밋과 푸시 때 실행된다(2026-11-30 `cmp`로 두 파일씩 같음을 확인).
-  - **pre-commit**(`.git/hooks/pre-commit`): 스테이징한 Go 파일이 있을 때 gofmt·go vet을 돌리고(`:12-59`, 이 저장소에는 Go 파일이 없다), `moai`가 PATH에 있으면 `moai gate`를 돌린다(`:61-71`). 이 PC에는 `moai`가 있다(`~/.local/bin/moai`). 우회 변수는 `SKIP_MOAI_PRECOMMIT=1`이다(`:3`, `:7`). 지금은 lint 오류가 있어 첫 커밋이 이 검사에서 막힐 수 있다(추정, `moai gate`는 실행하지 않았다).
+  - **pre-commit**(`.git/hooks/pre-commit`): 스테이징한 Go 파일이 있을 때 gofmt·go vet을 돌리고(`:12-59`, 이 저장소에는 Go 파일이 없다), `moai`가 PATH에 있으면 `moai gate`를 돌린다(`:61-71`). 이 PC에는 `moai`가 있다(`~/.local/bin/moai`). 우회 변수는 `SKIP_MOAI_PRECOMMIT=1`이다(`:3`, `:7`). 2026-12-01에 실행해 본 결과, 이 판의 `moai gate`(moai-adk 3.1.2)는 `npx eslint .`과 `npm test -- --passWithNoTests`를 실행했고 `tsc`는 실행하지 않았다. 설정에 켜져 있는 ast-grep 단계가 돌았는지는 확인하지 못했다(SPEC-INFRA-001 `progress.md` §E.2 M4).
   - **pre-push**(`.git/hooks/pre-push`, `.git_hooks/pre-push`와 같은 파일): `Makefile`이 있을 때만 `make ci-local`을 돌리는데 `Makefile`이 없어 건너뛴다(`:24-37`). 그다음 `moai`가 PATH에 있으면 푸시할 커밋의 제목을 `moai hook pre-push`로 검사한다(`:53-76`). 훅 주석에 따르면 이 검사는 `enforce_on_push`가 켜져 있을 때만 막고(`:55-56`), 지금 값은 `false`다(`.moai/config/sections/git-convention.yaml:23`). 우회 변수는 `SKIP_MOAI_PREPUSH=1`이다(`:3`, `:7`). `moai hook pre-push`는 실행해 보지 않았다.
 
 ### 첫 커밋 절차
 
-`product.md` §6에도 같은 절차가 있다. 한쪽을 고치면 다른 쪽도 함께 고친다.
+`product.md` §6에도 같은 절차가 있다. 한쪽을 고치면 다른 쪽도 함께 고친다. **완료(2026-12-01)**: OI-12의 B 방식으로 진행했다. 로드맵 1을 마친 뒤 MoAI 도구 설정과 SPEC 문서를 담은 첫 커밋 `a6532b3`과, 앱 코드와 로드맵 1 변경을 담은 커밋 `baa27a0`을 만들어 `origin/main`에 올렸다. 아래 절차는 기록으로 남긴다.
 
 1. `.gitignore`에 MoAI 항목을 먼저 더한다. 대상은 지금 무시되지 않는 `**/.moai/state/`, `.moai/cache/`, `.moai/logs/`, `.claude/settings.local.json.lock`, `.claude/agent-memory/`, 그리고 이 PC의 전역 설정으로만 빠지는 `.claude/settings.local.json`이다(`structure.md` §7 Git 현황). 런타임 상태 디렉터리는 도구를 실행한 위치를 기준으로 하위 디렉터리에도 생길 수 있으므로 `.moai/state/`가 아니라 `**/.moai/state/`로 적는다. 이 단계를 건너뛰면 검증 기록과 런타임 상태가 첫 커밋에 섞인다.
 2. 첫 커밋을 만든다. 방식은 아래 두 가지 가운데 하나이며, 1단계를 마치고 커밋할 차례가 되면 사용자가 고른다(OI-12). B를 고르면 첫 커밋을 로드맵 1 뒤로 미룬다.

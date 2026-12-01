@@ -1,6 +1,6 @@
 # 코드맵: 진입점
 
-> 상태: **현황 분석 기준** (2026-11-30). 페이지와 API 목록은 2026-11-30 `npm run build:node` 출력(`.moai/state/verify/bf7c1846/build-node.log:17-28`)과 코드로 확인했다.
+> 상태: **현황 분석 기준** (2026-11-30). 페이지와 API 목록은 2026-11-30 `npm run build:node` 출력(`.moai/state/verify/bf7c1846/build-node.log:17-28`)과 코드로 확인했다. npm 스크립트와 CI 워크플로는 2026-12-01(로드맵 1) 기준이다.
 >
 > 함께 보는 문서: `overview.md`, `modules.md`, `dependencies.md`, `data-flow.md`, `../structure.md` §2.
 
@@ -77,7 +77,7 @@ POST는 `revision`이 없어야 하고 PATCH는 있어야 한다. 어긋나면 4
 
 ## 5. npm 스크립트
 
-`package.json:9-19`에 정의되어 있다.
+`package.json:9-23`에 정의되어 있다.
 
 | 스크립트 | 실행 내용 | 런타임 |
 |---|---|---|
@@ -91,9 +91,13 @@ POST는 `revision`이 없어야 하고 PATCH는 있어야 한다. 어긋나면 4
 | `db:migrate` | `node scripts/migrate-postgres.mjs` | Node |
 | `db:generate:postgres` | `drizzle-kit generate --config drizzle.postgres.config.ts` | Node |
 | `db:generate` | `drizzle-kit generate`(D1 설정) | Sites |
-| `lint` | `eslint . --ignore-pattern dist --ignore-pattern .next` | 공통 |
+| `lint` | `eslint . --ignore-pattern dist --ignore-pattern .next --max-warnings 9` → 경고가 9건을 넘으면 실패 | 공통 |
+| `typecheck` | `next typegen && tsc --noEmit` → Next 경로 타입을 다시 만든 뒤 타입 검사. Sites 빌드 뒤에도 그대로 쓴다 | 공통 |
+| `test` | `vitest run` → DB 없이 실행. `TEST_DATABASE_URL`이 없으면 DB 테스트는 경고 뒤 건너뛴다 | Node |
+| `test:coverage` | `vitest run --coverage` → 커버리지 하한까지 검사. CI가 쓴다 | Node |
+| `test:db` | `bash scripts/test-db.sh` → 일회용 PostgreSQL 18 컨테이너로 DB 테스트까지 실행. 받은 인자는 Vitest에 넘긴다 | Node |
 
-테스트 스크립트는 없다.
+테스트 실행 방법은 저장소 루트 `README.md`의 "테스트" 절에 있다.
 
 ## 6. 컨테이너와 배포 명령
 
@@ -104,6 +108,7 @@ POST는 `revision`이 없어야 하고 PATCH는 있어야 한다. 어긋나면 4
 | k3s init 컨테이너 | `node scripts/migrate-postgres.mjs` | `deploy/k3s/deployment.yaml:28` |
 | k3s 앱 컨테이너 | `node server.js` | `deploy/k3s/deployment.yaml:49` |
 | 배포 스크립트 | `deploy/k3s/deploy.sh <namespace> <registry/image:commit> [--render]` | `deploy/k3s/deploy.sh:5` |
+| GitHub Actions `ci.yml` | `Verify` 잡: `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage` → `npm run build:node` → `npm run build`. `Docker build` 잡: 이미지 빌드와 빌드 컨텍스트 검사(레지스트리 업로드 없음) | `.github/workflows/ci.yml:26-110` |
 
 ## 7. 화면 안의 이벤트
 
@@ -126,4 +131,4 @@ POST는 `revision`이 없어야 하고 PATCH는 있어야 한다. 어긋나면 4
 - 진행 중 AI 작업을 확인하는 수단. 로드맵 4(`interview.md:32`). 별도 API를 두는 것과 확인 간격은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계)이다.
 - 이용약관·개인정보 안내 화면. 로드맵 5(`interview.md:31`).
 - 회원 탈퇴. 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 5 약관·개인정보 SPEC 계획 단계)이다. 공개 가입은 개인정보를 모으므로 넣자는 권장이며, 넣을지는 OI-11에서 정한다.
-- CI·release·deploy 워크플로. 로드맵 1, 6(`interview.md:34-35`).
+- release·deploy 워크플로. 로드맵 6(`interview.md:34-35`). CI 워크플로는 로드맵 1에서 만들었다(§6).

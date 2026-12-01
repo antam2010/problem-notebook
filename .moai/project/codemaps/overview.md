@@ -1,6 +1,6 @@
 # 코드맵: 아키텍처 개요
 
-> 상태: **현황 분석 기준** (2026-11-30). 현재 코드에서 확인한 사실을 적었고, 목표 구성은 "목표"로 표시해 구분했다. 줄 수는 같은 날 `wc -l`로, 참조 수는 TypeScript 구문 분석으로 만든 import 그래프로 센 값이다(세는 방법은 §4). `interview.md`에 없는 제안은 "권장안 (출처: 2026-11-30 분석 보고, 확정 시점: …)"으로 표시했다.
+> 상태: **현황 분석 기준** (2026-11-30). 현재 코드에서 확인한 사실을 적었고, 목표 구성은 "목표"로 표시해 구분했다. 줄 수는 같은 날 `wc -l`로, 참조 수는 TypeScript 구문 분석으로 만든 import 그래프로 센 값이다(세는 방법은 §4). `interview.md`에 없는 제안은 "권장안 (출처: 2026-11-30 분석 보고, 확정 시점: …)"으로 표시했다. 2026-12-01(로드맵 1)에 테스트 층(§1)과 MX 태그 현황(§4)을 더했다.
 >
 > 함께 보는 문서: `modules.md`(모듈 목록), `dependencies.md`(패키지·모듈 의존 관계), `entry-points.md`(진입점), `data-flow.md`(데이터 흐름), `../structure.md`, `../tech.md`.
 
@@ -31,6 +31,7 @@ flowchart TB
 | 런타임 처리기 | `runtime/node/`, `runtime/sites/`, `runtime/selected/` | 444, 378, 6 | 인증 확인, 요청 검증, DB 작업 |
 | 공통 서버 모듈 | `runtime/*.ts` | 267 | 응답 형식, 검증 스키마, 도우미 서비스·저장소 |
 | 데이터 | `db/postgres/`, `db/` | 199 | Drizzle 연결과 스키마 |
+| 테스트 | `vitest.config.ts`, `test/`, `*.test.ts` 6개 | 39, 91, 809 | 동작 고정 테스트와 공통 준비 코드. 운영 코드는 이 파일들을 가져오지 않는다. 2026-12-01에 생겼고, 다른 층의 줄 수(2026-11-30)에는 들어 있지 않다 |
 | Sites 지원 | `worker/`, `lib/`, `scripts/`의 Sites 전용 파일 | 30, 304, 2,039 | Worker 진입점, 커넥터, 설치·빌드 스크립트. `lib/` 304줄에는 UI 키트용 `lib/utils.ts` 6줄이 들어 있다. `scripts/` 2,039줄은 전체 2,073줄에서 Node용 `migrate-postgres.mjs` 13줄과 라이선스 파일 `sites-vite-plugin.LICENSE` 21줄을 뺀 값이다 |
 | UI 키트(미사용) | `components/ui/` 61개 | 7,334 | shadcn 구성 요소. 화면에서 쓰지 않는다 |
 
@@ -79,11 +80,11 @@ ID는 브라우저가 `crypto.randomUUID()`로 만든다(`app/notebook.tsx:323`)
 
 ## 4. 많이 참조되는 모듈
 
-다른 파일 세 개 이상이 가져오는 모듈이다. 바꾸면 영향이 넓으므로 `@MX:ANCHOR` 후보로 본다. 현재 코드에는 `@MX` 태그가 하나도 없다.
+다른 파일 세 개 이상이 가져오는 모듈이다. 바꾸면 영향이 넓으므로 `@MX:ANCHOR` 후보로 본다. 운영 코드에는 `@MX` 태그가 없다. 2026-12-01 기준 태그는 테스트 지원 파일 다섯 곳에만 있다(`test/setup.ts` WARN, `test/db.ts` ANCHOR, `test/global-setup.ts`·`vitest.config.ts`·`runtime/node/assistant.db.test.ts` NOTE).
 
 **세는 방법(2026-11-30)**
 
-- **범위**: `app`, `features`, `runtime`, `db`, `lib`, `worker`, `hooks` 아래의 `.ts`·`.tsx`·`.mts` 파일과 `proxy.ts`, 모두 64개다. `.d.ts` 파일(`lib/connector-preview.d.ts`) 1개도 들어간다. `components/`(UI 키트)와 `scripts/`는 범위 밖이라 그 파일이 가져오는 것은 세지 않았다. 그래서 UI 키트만 쓰는 `lib/utils.ts`와 `hooks/use-mobile.ts`는 표에 없다.
+- **범위**: `app`, `features`, `runtime`, `db`, `lib`, `worker`, `hooks` 아래의 `.ts`·`.tsx`·`.mts` 파일과 `proxy.ts`, 모두 64개다. `.d.ts` 파일(`lib/connector-preview.d.ts`) 1개도 들어간다. `components/`(UI 키트)와 `scripts/`는 범위 밖이라 그 파일이 가져오는 것은 세지 않았다. 그래서 UI 키트만 쓰는 `lib/utils.ts`와 `hooks/use-mobile.ts`는 표에 없다. 테스트 파일(`*.test.ts`)은 세지 않는다. 아래 표는 테스트 파일이 생기기 전(2026-11-30)에 센 값이다.
 - **도구**: TypeScript 컴파일러 API로 각 파일을 구문 분석해 import 그래프를 만들었다. 상대 경로와 별칭(`@/*`, `@notebook-runtime/*` → `runtime/selected/*`)은 실제 파일로 풀었고, `.mjs`로 적은 경로는 `.mts` 파일로 맞췄다. 스크립트와 결과는 `.moai/state/verify/bf7c1846/fanin.mjs`, `fanin.out`이다.
 - **세는 대상**: `import`, `import type`, `export … from`, 동적 `import()`, 타입 위치의 `import("…")`를 모두 센다. 그래서 타입만 가져오는 파일과 `.d.ts` 파일도 들어간다. 한 파일이 같은 모듈을 여러 번 가져와도 1로 센다.
 - **괄호 안 수**: 타입 전용 import만 하는 파일을 뺀 값이다. 두 값이 같으면 적지 않았다.
