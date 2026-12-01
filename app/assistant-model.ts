@@ -1,21 +1,24 @@
 import { z } from "zod";
+import { examDraft, lectureDraft, mentions, parseTerms, problemDraft, sourceLimit, termDraft, termLimit } from "./assistant-modules";
 import { blankCount, fieldsSchema, parseProblemPaste, validAnswers } from "./note";
-import { courseFields, examFields, idSchema } from "./study-model";
+import { idSchema } from "./study-model";
 
-export const sourceLimit = 24000;
+export { problemKey, sourceLimit } from "./assistant-modules";
 const picture = z.string().max(1200000).regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/);
-export const problemDraft = fieldsSchema.extend({ existingId: idSchema.optional(), selected: z.boolean().default(true) });
 export const proposalSchema = z.object({
-  lecture: courseFields.extend({ body: z.string().trim().max(sourceLimit), selected: z.boolean().default(true) }).nullable(),
+  lecture: lectureDraft.nullable(),
   problems: z.array(problemDraft).max(30),
-  exam: examFields.pick({ title: true, date: true }).extend({ existingId: idSchema.optional() }).nullable(),
+  exam: examDraft.nullable(),
+  // 용어 칸이 생기기 전에 만든 요청과 초안은 빈 목록으로 읽는다.
+  terms: z.array(termDraft).max(termLimit).default([]),
 });
 export type Proposal = z.infer<typeof proposalSchema>;
-export const emptyProposal: Proposal = { lecture: null, problems: [], exam: null };
+export const emptyProposal: Proposal = { lecture: null, problems: [], exam: null, terms: [] };
 const editableProposal = proposalSchema.extend({
   lecture: z.object({ title: z.string().max(120), description: z.string().max(2000), body: z.string().max(sourceLimit), selected: z.boolean() }).nullable(),
   problems: z.array(problemDraft.extend({ problem: z.string().max(20000) })).max(30),
   exam: z.object({ title: z.string().max(120), date: z.string().max(10), existingId: idSchema.optional() }).nullable(),
+  terms: z.array(z.object({ word: z.string().max(80), definition: z.string().max(3000), selected: z.boolean() })).max(termLimit).default([]),
 });
 const draftFields = z.object({ source: z.string().max(sourceLimit), image: picture.nullable(), proposal: editableProposal });
 export const draftAction = z.discriminatedUnion("action", [
@@ -32,7 +35,7 @@ export type Draft = z.infer<typeof draftFields> & {
   updatedAt: number;
   messages: Message[];
   job: { token: string; state: "queued" | "running" | "failed"; lease: number; error?: string } | null;
-  receipt: { lecture: boolean; problems: number; exams: boolean } | null;
+  receipt: { lecture: boolean; problems: number; exams: boolean; terms?: number; skippedTerms?: number } | null;
 };
 
 export type DraftSummary = Pick<Draft, "id" | "revision" | "updatedAt"> & { title: string; status: string };
@@ -48,8 +51,9 @@ export function readProposal(raw: unknown) {
   return proposal;
 }
 
-export function problemKey(text: string) {
-  return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("ko");
+// 편집 중인 칸이 남아 있어도 통과하는 기준. 저장 요청과 같은 기준이다.
+export function readEditableProposal(raw: unknown): Proposal {
+  return editableProposal.parse(raw);
 }
 
 export function draftTitle(draft: Draft) {
@@ -59,8 +63,14 @@ export function draftTitle(draft: Draft) {
 
 export function previewProposal(source: string, command: string, proposal: Proposal): { reply: string; proposal: Proposal } {
   if (!source.trim()) return { reply: "원문 입력칸에 메모나 문제를 붙여넣어 주세요.", proposal };
-  if (proposal.problems.length || proposal.lecture) {
+  if (proposal.problems.length || proposal.lecture || proposal.terms.length) {
     return { reply: "미리보기에서는 초안 카드에서 내용을 직접 수정할 수 있어요.", proposal };
+  }
+  if (mentions(command, "term")) {
+    const terms = parseTerms(source);
+    return terms.length
+      ? { reply: "붙여넣은 원문에서 용어 초안을 만들었어요. 초안에서 용어와 뜻을 확인해 주세요.", proposal: { ...proposal, terms } }
+      : { reply: "'용어: 뜻' 형식의 줄을 찾지 못했어요. 한 줄에 하나씩 '용어: 뜻'으로 적어 주세요.", proposal };
   }
   const lines = source.trim().split(/\n(?=\s*\d+[.)]\s+)/).slice(0, 30);
   const lectureOnly = /강의|필기|메모/.test(command) && !/문제|시험/.test(command);

@@ -9,7 +9,7 @@ const draftedReply = "붙여넣은 원문에서 초안을 만들었어요. 초�
 const exam = { title: "중간고사", date: "2026-12-15" };
 
 function proposalWith(changes: Partial<Proposal> = {}): Proposal {
-  return { lecture: null, problems: [], exam, ...changes };
+  return { lecture: null, problems: [], exam, terms: [], ...changes };
 }
 
 describe("previewProposal", () => {
@@ -49,6 +49,7 @@ describe("previewProposal", () => {
         { problem: "물의 끓는점", answer: "100도", blankAnswers: [], selected: true },
       ],
       exam,
+      terms: [],
     });
     expect(result.proposal.exam).toBe(exam);
   });
@@ -101,6 +102,7 @@ describe("previewProposal", () => {
       lecture: { title: "가".repeat(120), description: "", body: `${"가".repeat(130)}\n1. 세포는 생명의 단위다 / 답`, selected: true },
       problems: [],
       exam,
+      terms: [],
     });
   });
 

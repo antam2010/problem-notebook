@@ -1,4 +1,4 @@
-import { draftAction, emptyDraft, problemKey, readProposal, type Draft, type Proposal } from "../app/assistant-model";
+import { draftAction, emptyDraft, problemKey, readEditableProposal, readProposal, type Draft, type Proposal } from "../app/assistant-model";
 import { idSchema } from "../app/study-model";
 import { conflict, readBody, respond, unauthorized } from "./http";
 import type { Store } from "./assistant-store";
@@ -27,7 +27,8 @@ export function assistantHandlers(deps: Dependencies) {
     if (!await store.save(owner, active)) return;
     try {
       const result = await deps.generate(active);
-      const proposal = readProposal(result.proposal);
+      // 모델이 새로 만든 칸은 generate가 이미 엄격하게 확인했다. 손대지 않은 편집 중 칸 때문에 실패하지 않게 저장 기준으로 확인한다.
+      const proposal = readEditableProposal(result.proposal);
       const messages: Draft["messages"] = [...active.messages, { role: "assistant", content: result.reply.slice(0, 4000) }];
       await store.save(owner, next(active, { proposal, messages, job: null }));
     } catch (error) {

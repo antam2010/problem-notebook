@@ -25,7 +25,7 @@ function stubUuids() {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => uuid(++count) as ReturnType<typeof crypto.randomUUID>);
 }
 
-function draftWith(proposal: Draft["proposal"]): Draft {
+function draftWith(proposal: Omit<Draft["proposal"], "terms">): Draft {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     revision: 2,
@@ -33,7 +33,7 @@ function draftWith(proposal: Draft["proposal"]): Draft {
     messages: [],
     source: "세포 단원 메모",
     image: null,
-    proposal,
+    proposal: { ...proposal, terms: [] },
     job: null,
     receipt: null,
   };

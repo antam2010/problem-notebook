@@ -25,7 +25,12 @@ function lectureContent(body: string) {
 }
 
 export function assistantStore(query: Query, batch: Batch, postgres = false) {
-  const decode = (row: Record<string, unknown>): Draft => JSON.parse(String(row.state));
+  const decode = (row: Record<string, unknown>): Draft => {
+    const draft: Draft = JSON.parse(String(row.state));
+    // 용어 칸이 생기기 전에 저장한 초안은 빈 목록으로 읽는다.
+    draft.proposal.terms ??= [];
+    return draft;
+  };
 
   async function get(owner: string, id: string) {
     const [row] = await query(statement("SELECT state FROM assistant_drafts WHERE owner = ? AND id = ?", owner, id));
