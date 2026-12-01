@@ -10,6 +10,18 @@
 
 화면과 입력 검증은 `app/`과 `runtime/`에서 공유합니다. API 경로는 같은 주소를 사용합니다. Vite는 Sites용 DB 연결과 인증을 선택하고, Next.js는 Node.js용 구성을 선택합니다. 환경마다 별도의 데이터베이스를 사용합니다.
 
+## 로그인
+
+로컬과 미니서버(Node.js)는 이메일과 비밀번호로 로그인합니다. 가입 화면은 없고 `scripts/create-user.mjs`로 계정을 만듭니다. 실행 명령은 [로컬 개발](#로컬-개발)과 [미니서버 k3s 배포](#미니서버-k3s-배포)에 있습니다.
+
+- 비밀번호는 10자 이상 200자 이하이며, 터미널에서는 화면에 보이지 않게 입력받습니다.
+- 같은 이메일로 다시 실행하면 비밀번호를 새로 정하고, 잠금과 기존 로그인을 해제합니다.
+- 첫 계정은 로그인 도입 전에 저장한 데이터를 이어받습니다.
+- 5번 틀리면 15분 동안 잠기고, 로그인은 30일 동안 유지됩니다.
+- 로그인 쿠키에 `Secure`가 붙으므로, 다른 기기에서 접속할 때는 HTTPS를 써야 합니다.
+
+ChatGPT Sites는 ChatGPT 로그인을 사용합니다.
+
 ## ChatGPT Sites 개발
 
 `npm ci`로 의존성을 설치하고 `npm run dev`를 실행합니다. Sites 빌드는 `npm run build`를 사용합니다. D1 스키마는 `db/schema.ts`, 마이그레이션은 `drizzle/`에 있습니다.
@@ -18,13 +30,15 @@
 
 ```sh
 cp .env.example .env
-# .env의 DB 접속 값과 로그인 비밀번호를 입력합니다.
+# .env의 DB 접속 값을 입력합니다.
 docker compose up --build -d
+# 앱이 시작해 마이그레이션이 끝난 뒤 로그인 계정을 만듭니다.
+docker compose exec notebook node scripts/create-user.mjs you@example.com
 ```
 
 기본 접속 주소는 `http://127.0.0.1:8080`입니다. DB는 이름 있는 볼륨에 저장됩니다. 앱의 기본 실행 명령이 Drizzle 마이그레이션을 적용합니다.
 
-Node.js를 직접 실행할 때는 연결 가능한 개발용 PostgreSQL의 주소를 `DATABASE_URL`에 넣고 `NOTEBOOK_PASSWORD`를 설정합니다. 변수는 셸에 내보낸 뒤 `npm run db:migrate`와 `npm run dev:node`를 실행합니다. PostgreSQL 스키마는 `db/postgres/schema.ts`에 있고, `npm run db:generate:postgres`로 변경분을 생성합니다.
+Node.js를 직접 실행할 때는 Node.js 24.7 이상이 필요합니다. 연결 가능한 개발용 PostgreSQL의 주소를 `DATABASE_URL`에 넣고 셸에 내보낸 뒤 `npm run db:migrate`, `node scripts/create-user.mjs you@example.com`, `npm run dev:node`를 차례로 실행합니다. PostgreSQL 스키마는 `db/postgres/schema.ts`에 있고, `npm run db:generate:postgres`로 변경분을 생성합니다.
 
 ### PostgreSQL 18로 옮기기 (기존 17 볼륨이 있을 때)
 
@@ -115,7 +129,7 @@ docker push "$IMAGE"
 ### 클러스터 설정과 적용
 
 1. `problem-notebook` 네임스페이스를 만듭니다.
-2. Git에 포함되지 않는 `.env.k3s`에 `DATABASE_URL`과 `NOTEBOOK_PASSWORD`를 설정합니다. `NOTEBOOK_USER`는 선택이며 기본값은 `notebook`입니다. `DATABASE_URL`의 호스트에는 Pod에서 접근 가능한 운영 PostgreSQL 주소를 사용합니다.
+2. Git에 포함되지 않는 `.env.k3s`에 `DATABASE_URL`을 설정합니다. `DATABASE_URL`의 호스트에는 Pod에서 접근 가능한 운영 PostgreSQL 주소를 사용합니다.
 3. 프라이빗 이미지라면 k3s 노드의 레지스트리 인증을 설정하거나 Deployment의 Pod 설정에 네임스페이스 내 `imagePullSecrets`를 지정합니다.
 4. 아래 명령으로 대상 클러스터를 확인하고 적용합니다.
 
@@ -131,5 +145,11 @@ kubectl -n problem-notebook port-forward svc/problem-notebook 8080:80
 ```
 
 `--render`는 클러스터를 변경하지 않고 YAML을 출력합니다. 실제 적용 시 초기화 컨테이너가 DB 마이그레이션을 완료한 뒤 앱이 시작됩니다. 서비스의 초기 접속은 포트 포워딩으로 할 수 있고, 브라우저의 운영 접속 경로는 사용하는 HTTPS Ingress 또는 프록시에 연결합니다.
+
+처음 배포한 뒤 로그인 계정을 만듭니다. 비밀번호는 실행하면 입력받습니다.
+
+```sh
+kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/create-user.mjs you@example.com
+```
 
 장애 시 `kubectl -n problem-notebook logs deployment/problem-notebook -c migrate`로 마이그레이션 로그를 확인합니다. 이전 이미지로 되돌리더라도 DB 스키마 변경은 별도로 관리합니다.
