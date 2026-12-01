@@ -21,15 +21,13 @@ async function readPassword() {
     return text.split("\n")[0].replace(/\r$/, "");
   }
   const ask = (label) => new Promise((resolve) => {
-    process.stdout.write(label);
     let value = "";
     const onData = (chunk) => {
       for (const character of chunk) {
         if (character === "\r" || character === "\n") {
           process.stdin.off("data", onData);
-          process.stdin.setRawMode(false);
           process.stdin.pause();
-          process.stdout.write("\n");
+          process.stdout.write("\r\n");
           resolve(value);
           return;
         }
@@ -37,13 +35,17 @@ async function readPassword() {
         value = character === "\u007f" || character === "\b" ? value.slice(0, -1) : value + character;
       }
     };
-    process.stdin.setEncoding("utf8");
-    process.stdin.setRawMode(true);
     process.stdin.on("data", onData);
     process.stdin.resume();
+    process.stdout.write(label);
   });
+  // 안내문을 보여주기 전에 화면 표시를 끄고, 두 번 모두 받은 뒤에 되돌린다.
+  process.stdin.setEncoding("utf8");
+  process.stdin.setRawMode(true);
   const first = await ask(`비밀번호(${minimumLength}자 이상): `);
-  if (first !== await ask("한 번 더: ")) fail("두 비밀번호가 달라요.");
+  const second = await ask("한 번 더: ");
+  process.stdin.setRawMode(false);
+  if (first !== second) fail("두 비밀번호가 달라요.");
   return first;
 }
 
