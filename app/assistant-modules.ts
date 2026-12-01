@@ -7,6 +7,7 @@ import { courseFields, examFields, idSchema } from "./study-model";
 
 export const sourceLimit = 24000;
 export const termLimit = 30;
+export const promptLimit = 4000;
 
 export const lectureDraft = courseFields.extend({ body: z.string().trim().max(sourceLimit), selected: z.boolean().default(true) });
 export const problemDraft = fieldsSchema.extend({ existingId: idSchema.optional(), selected: z.boolean().default(true) });
@@ -61,6 +62,7 @@ type Module = {
   key: keyof Parts;
   keywords: string[];
   example: string;
+  // 기본 지시문. 모델에는 "key: 지시문"으로 보내며, 계정마다 바꿀 수 있다.
   prompt: string;
   // 모델에게 보여 주는 결과 모양이다. 구조만 담고, 개수·길이·빈칸 답 규칙은 apply가 확인한다.
   output: z.ZodType;
@@ -75,7 +77,7 @@ export const modules = {
     key: "lecture",
     keywords: ["강의", "필기", "수업"],
     example: "강의 메모 정리",
-    prompt: "lecture: for long lectures use Markdown headings starting with ## on separate lines. Use null when there is no lecture content.",
+    prompt: "for long lectures use Markdown headings starting with ## on separate lines. Use null when there is no lecture content.",
     output: z.object({ title: z.string(), description: z.string(), body: z.string() }).nullable(),
     input: ({ lecture }) => lecture && { title: lecture.title, description: lecture.description, body: lecture.body },
     apply: (raw, { lecture }) => {
@@ -87,7 +89,7 @@ export const modules = {
     key: "problems",
     keywords: ["문제", "문항", "기출", "퀴즈", "빈칸", "답"],
     example: "문제와 답 나누기",
-    prompt: "problems: unless the command asks to change the wording, copy each problem sentence as written in the source, without its list number, and keep every () blank. For blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems. Copy every answer the source gives into answer or blankAnswers; leave them empty only when the source gives none.",
+    prompt: "unless the command asks to change the wording, copy each problem sentence as written in the source, without its list number, and keep every () blank. For blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems. Copy every answer the source gives into answer or blankAnswers; leave them empty only when the source gives none.",
     output: z.array(z.object({ problem: z.string(), answer: z.string(), blankAnswers: z.array(z.string()) })),
     input: ({ problems }) => problems.map(({ problem, answer, blankAnswers }) => ({ problem, answer, blankAnswers })),
     apply: (raw, { problems }) => {
@@ -110,7 +112,7 @@ export const modules = {
     key: "exam",
     keywords: ["시험", "중간고사", "기말고사", "모의고사", "출제"],
     example: "시험에 문제 연결",
-    prompt: "exam: do not guess test names or dates. Use the explicit current date for relative dates and request clarification if the exam is ambiguous. Write the exam date as YYYY-MM-DD. Use null when there is no exam. Take relative dates from the calendar list. If a relative date is listed in dates, use that value.",
+    prompt: "do not guess test names or dates. Use the explicit current date for relative dates and request clarification if the exam is ambiguous. Write the exam date as YYYY-MM-DD. Use null when there is no exam. Take relative dates from the calendar list. If a relative date is listed in dates, use that value.",
     output: z.object({ title: z.string(), date: z.string() }).nullable(),
     input: ({ exam }) => exam && { title: exam.title, date: exam.date },
     apply: (raw, { exam }) => {
@@ -123,7 +125,7 @@ export const modules = {
     key: "terms",
     keywords: ["용어", "단어", "뜻"],
     example: "용어 정리",
-    prompt: "terms: list glossary terms found in the source. word is the term as written, one line, at most 80 characters. definition is the meaning stated in the source; leave it empty when the source gives none. Do not repeat a term. Maximum 30 terms.",
+    prompt: "list glossary terms found in the source. word is the term as written, one line, at most 80 characters. definition is the meaning stated in the source; leave it empty when the source gives none. Do not repeat a term. Maximum 30 terms.",
     output: z.array(z.object({ word: z.string(), definition: z.string() })),
     input: ({ terms }) => terms.map(({ word, definition }) => ({ word, definition })),
     apply: (raw, { terms }) => {
@@ -138,6 +140,8 @@ export const modules = {
 
 export type ModuleId = keyof typeof modules;
 export const moduleIds = Object.keys(modules) as ModuleId[];
+// 계정이 기본값에서 바꾼 지시문. 없는 모듈은 modules[id].prompt를 쓴다.
+export type PromptOverrides = Partial<Record<ModuleId, string>>;
 
 export function mentions(command: string, id: ModuleId) {
   const text = command.normalize("NFKC").toLowerCase();

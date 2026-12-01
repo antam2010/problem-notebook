@@ -80,6 +80,15 @@ export const assistantDrafts = pgTable("assistant_drafts", {
   index("assistant_drafts_owner_updated").on(table.owner, table.updatedAt),
 ]);
 
+// 계정마다 기본값에서 바꾼 AI 지시문만 둔다. 지시문은 AI를 쓰는 Node 런타임 전용이라 db/schema.ts(D1)에는 두지 않는다.
+export const assistantPrompts = pgTable("assistant_prompts", {
+  owner: text("owner").notNull(),
+  moduleId: text("module_id").notNull(),
+  prompt: text("prompt").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.owner, table.moduleId] }),
+]);
+
 // 로그인 표는 Node 런타임 전용이다. Sites는 ChatGPT 인증을 쓰므로 db/schema.ts(D1)에는 두지 않는다.
 // users.id가 데이터 표의 owner 값이 된다. 첫 계정의 id는 로그인 도입 전 값인 "owner"다.
 export const users = pgTable("users", {

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, X,
+  BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, SlidersHorizontal, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -13,8 +13,9 @@ import type { ExamAppearance } from "@/features/problems/problem-card";
 import { AssistantResume } from "./study-assistant";
 import { GlossaryPanel } from "./glossary";
 import StudyPanels from "./study-panels";
+import PromptSettings from "./prompt-settings";
 import type { Course, Exam, Study } from "./study-model";
-import { canSignOut } from "@notebook-runtime/account";
+import { canSignOut, hasPromptSettings } from "@notebook-runtime/account";
 
 const emptyFields: Fields = { problem: "", answer: "", blankAnswers: [] };
 const navigation = [
@@ -22,7 +23,10 @@ const navigation = [
   { id: "exams", label: "시험 기록", title: "시험 기록", icon: CalendarDays, description: "시험 날짜와 그날 나온 문제를 출제 순서대로 모아 보세요." },
   { id: "courses", label: "강의", title: "강의", icon: GraduationCap, description: "강의를 기록하고 관련 시험을 한곳에서 확인하세요." },
   { id: "glossary", label: "용어사전", title: "용어사전", icon: BookA, description: "용어와 뜻을 등록하고, 강의와 시험에서 바로 확인하세요." },
+  { id: "prompts", label: "AI 지시문", title: "AI 지시문", icon: SlidersHorizontal, description: "AI 도우미가 따르는 지시문을 고치고, 언제든 기본값으로 되돌리세요." },
 ] as const;
+// Sites 판은 AI가 늘 꺼져 있어 지시문 메뉴를 보여 주지 않는다.
+const pages = navigation.filter((page) => hasPromptSettings || page.id !== "prompts");
 
 type View = (typeof navigation)[number]["id"];
 const emptyStudy: Study = { courses: [], exams: [] };
@@ -143,7 +147,7 @@ export default function Notebook() {
   useEffect(() => {
     function syncView() {
       const location = window.location.hash.slice(1);
-      setView(navigation.find((page) => page.id === location)?.id ?? "notes");
+      setView(pages.find((page) => page.id === location)?.id ?? "notes");
     }
     syncView();
     window.addEventListener("hashchange", syncView);
@@ -395,7 +399,7 @@ export default function Notebook() {
 
   function menu(className: string) {
     return <nav className={className} aria-label="메인 메뉴">
-      {navigation.map(({ id, label, icon: Icon }) => (
+      {pages.map(({ id, label, icon: Icon }) => (
         <a key={id} href={"#" + id} aria-current={view === id ? "page" : undefined}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -436,7 +440,7 @@ export default function Notebook() {
             </dl>}
           </section>
           {view === "notes" && <AssistantResume />}
-          {view === "glossary" ? <GlossaryPanel /> : view !== "notes" ? <StudyPanels key={view} view={view} study={study} notes={notes}
+          {view === "prompts" ? <PromptSettings /> : view === "glossary" ? <GlossaryPanel /> : view !== "notes" ? <StudyPanels key={view} view={view} study={study} notes={notes}
             loading={studyLoading} error={studyError} retry={() => { void refreshStudy(); void refresh(); }}
             courseFilter={courseFilter} setCourseFilter={setCourseFilter} examFocus={examFocus} setExamFocus={setExamFocus}
             openCourseExams={openCourseExams} openNote={openNote} addExamNote={addExamNote} onSaved={onStudySaved} onDeleted={onStudyDeleted} />

@@ -291,6 +291,14 @@ dialog p { margin: 10px 0 20px; overflow-wrap: anywhere; }
 
 .glossary-list { display: grid; gap: 12px; margin-top: 15px; }
 .glossary-card p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; color: var(--muted); }
+.prompt-loading { margin-top: 31px; }
+.prompt-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; margin-top: 31px; }
+.prompt-note { grid-column: 1 / -1; color: var(--muted); line-height: 1.6; word-break: keep-all; }
+.prompt-settings .section-heading { margin-bottom: 6px; }
+.prompt-hint { color: var(--muted); font-size: .875rem; line-height: 1.55; word-break: keep-all; }
+.prompt-settings fieldset { gap: 10px; }
+.prompt-settings .form-actions { flex-wrap: wrap; }
+@media (max-width: 860px) { .prompt-settings { grid-template-columns: minmax(0, 1fr); } }
 .term-wrap { display: inline; }
 .term-link {
   display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent-dark);
@@ -394,8 +402,10 @@ dialog p { margin: 10px 0 20px; overflow-wrap: anywhere; }
   .saved-indicator { font-size: .8125rem; }
   .block-tools .secondary { min-height: 40px; padding: 0 9px; }
 }
-@media (max-width: 375px) {
+@media (max-width: 480px) {
   .mobile-menu a svg { display: none; }
+}
+@media (max-width: 375px) {
   .mobile-menu a { padding-inline: 6px; }
   .lecture-sheet { padding-inline: 12px; }
 }

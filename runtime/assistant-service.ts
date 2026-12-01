@@ -8,7 +8,7 @@ type Result = { reply: string; proposal: Proposal };
 type Dependencies = {
   user: () => Promise<{ userId: string } | null>;
   store: () => Store;
-  generate: (draft: Draft) => Promise<Result>;
+  generate: (draft: Draft, owner: string) => Promise<Result>;
   schedule: (task: () => Promise<void>) => Promise<void> | void;
   mode: () => { ai: boolean; vision: boolean };
   // AI 설정이 있을 때만 부른다. 모델까지 응답하는지 확인한다.
@@ -29,7 +29,7 @@ export function assistantHandlers(deps: Dependencies) {
     const active = next(current, { job: { ...current.job, state: "running", lease: Date.now() + 4 * 60_000 } });
     if (!await store.save(owner, active)) return;
     try {
-      const result = await deps.generate(active);
+      const result = await deps.generate(active, owner);
       // 모델이 새로 만든 칸은 generate가 이미 엄격하게 확인했다. 손대지 않은 편집 중 칸 때문에 실패하지 않게 저장 기준으로 확인한다.
       const proposal = readEditableProposal(result.proposal);
       const messages: Draft["messages"] = [...active.messages, { role: "assistant", content: result.reply.slice(0, 4000) }];

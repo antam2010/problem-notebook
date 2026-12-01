@@ -107,6 +107,18 @@ describe("generateDraft", () => {
     ]);
   });
 
+  it("계정에서 바꾼 지시문은 기본값 자리에 이름표를 붙여 넣고, 바꾸지 않은 칸은 기본값을 쓴다", async () => {
+    const { send, calls } = fakeModel({ reply: "정리했어요", proposal: { problems: [], terms: [] } });
+    const prompts = { term: "내 용어 지시", exam: "고르지 않은 칸 지시" };
+
+    await generateDraft(draftWith("문제와 용어 정리"), { ...config, prompts }, send);
+
+    const system = String(calls[0].body.messages[0].content);
+    expect(system.endsWith(` problems: ${modules.problem.prompt} terms: 내 용어 지시`)).toBe(true);
+    expect(system).not.toContain(modules.term.prompt);
+    expect(system).not.toContain("고르지 않은 칸 지시");
+  });
+
   it("시험 칸을 고르면 서울 기준 오늘부터 15일의 주 표시 달력을 함께 보낸다", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-01T20:00:00Z")); // 서울은 2026-12-02(수)

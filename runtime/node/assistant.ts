@@ -4,6 +4,7 @@ import { checkModel, generateDraft } from "../assistant-generate";
 import { assistantHandlers } from "../assistant-service";
 import { assistantStore, type Statement } from "../assistant-store";
 import { getNotebookUser } from "./auth";
+import { savedPrompts } from "./prompts";
 
 function store() {
   const db = getConnection();
@@ -36,7 +37,8 @@ function available() {
 }
 
 export const { GET, POST } = assistantHandlers({
-  user: getNotebookUser, store, generate: (draft) => generateDraft(draft, config()), schedule: after,
+  user: getNotebookUser, store, schedule: after,
+  generate: async (draft, owner) => generateDraft(draft, { ...config(), prompts: await savedPrompts(owner) }),
   mode: () => { const { url, model, vision } = config(); return { ai: !!(url && model), vision: !!(url && model && vision) }; },
   available,
 });
