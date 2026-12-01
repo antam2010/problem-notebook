@@ -34,9 +34,12 @@ function useDictionary() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 마운트 뒤 브라우저에서만 용어를 불러온다(상대 경로 fetch). setState는 await 뒤에만 있다
     void refresh();
     window.addEventListener("focus", refresh);
+    // 도우미 일괄 저장으로 들어온 용어를 새로 고치지 않아도 보인다.
+    window.addEventListener("assistant-committed", refresh);
     return () => {
       version.current++;
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("assistant-committed", refresh);
     };
   }, []);
 

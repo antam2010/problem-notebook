@@ -107,7 +107,8 @@
   background: #fff;
   cursor: pointer;
 }
-.sheep-panel .sheep-result input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
+/* 체크박스에만 적용한다. :where()는 우선순위를 올리지 않아 아래 규칙들과의 순서가 그대로다. */
+.sheep-panel .sheep-result input:where([type=checkbox]) { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
 .sheep-result div { display: grid; gap: 3px; }
 .sheep-result-detail { color: var(--muted); font-size: .875rem; line-height: 1.45; white-space: pre-wrap; }
 .sheep-status { padding: 11px 13px; margin-top: 10px; border-radius: 10px; background: var(--tint); color: #713513; line-height: 1.55; }

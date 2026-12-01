@@ -1,13 +1,15 @@
 "use client";
 
-import { BookOpen, Camera, Check, ClipboardList, FileText, Plus, Send, X } from "lucide-react";
+import { BookA, BookOpen, Camera, Check, ClipboardList, FileText, Plus, Send, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { emptyDraft, emptyProposal, problemKey, sourceLimit, type Draft, type DraftSummary, type Proposal } from "./assistant-model";
 import { apiRequest } from "./api-client";
+import { moduleIds, modules } from "./assistant-modules";
+import { termKey, type Term } from "./glossary-model";
 import { blankCount, titleOf, type Note } from "./note";
 import type { Study } from "./study-model";
 
-const suggestions = ["강의 메모 정리", "문제와 답 나누기", "시험에 문제 연결"];
+const suggestions = moduleIds.map((id) => modules[id].example);
 const pending = (draft: Draft | null) => draft?.job?.state === "queued" || draft?.job?.state === "running";
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "잠시 후 다시 시도해 주세요.";
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
@@ -43,6 +45,7 @@ export default function StudyAssistant() {
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [exams, setExams] = useState<Study["exams"]>([]);
+  const [terms, setTerms] = useState<Term[]>([]);
   const [mode, setMode] = useState({ ai: false, vision: false });
   const [command, setCommand] = useState("");
   const [tab, setTab] = useState<"chat" | "draft">("chat");
@@ -70,15 +73,17 @@ export default function StudyAssistant() {
   }
 
   async function resources() {
-    const [saved, savedNotes, study] = await Promise.all([
+    const [saved, savedNotes, study, glossary] = await Promise.all([
       apiRequest<{ drafts: DraftSummary[]; ai: boolean; vision: boolean }>("assistant"),
       apiRequest<{ notes: Note[] }>("notes"),
       apiRequest<Study>("study"),
+      apiRequest<{ terms: Term[] }>("glossary"),
     ]);
     setDrafts(saved.drafts);
     setMode({ ai: saved.ai, vision: saved.vision });
     setNotes(savedNotes.notes);
     setExams(study.exams);
+    setTerms(glossary.terms);
     return saved.drafts;
   }
 
@@ -136,7 +141,8 @@ export default function StudyAssistant() {
           accept(result.draft);
           setError("");
           if (!pending(result.draft)) {
-            if (!result.draft.job && (result.draft.proposal.problems.length || result.draft.proposal.lecture)) setTab("draft");
+            const { lecture, problems, terms: drafted } = result.draft.proposal;
+            if (!result.draft.job && (problems.length || lecture || drafted.length)) setTab("draft");
             announceUpdate();
           }
         }
@@ -247,7 +253,12 @@ export default function StudyAssistant() {
 
   const proposal = draft?.proposal ?? emptyProposal;
   const locked = busy || pending(draft) || !!draft?.receipt;
-  const selectedCount = proposal.problems.filter((item) => item.selected).length + Number(!!proposal.lecture?.selected);
+  const selectedTerms = proposal.terms.filter((item) => item.selected);
+  const selectedCount = proposal.problems.filter((item) => item.selected).length + Number(!!proposal.lecture?.selected) + selectedTerms.length;
+  const knownWords = new Set(terms.map((term) => termKey(term.word)));
+  const knownTerms = selectedTerms.filter((item) => knownWords.has(termKey(item.word.trim()))).length;
+  const blankTerms = selectedTerms.filter((item) => !item.definition.trim()).length;
+  const hasItems = !!(proposal.lecture || proposal.problems.length || proposal.terms.length);
   const matchingNotes = new Map<string, Note>();
   for (const note of notes) {
     const key = problemKey(note.problem);
@@ -309,7 +320,7 @@ export default function StudyAssistant() {
                     void attach(event.target.files?.[0]); event.target.value = "";
                   }} /></label>
                 <button className="secondary" type="button" disabled={!dirty && !!draft.revision || !draft.source.trim() && !draft.image}
-                  onClick={() => void submit("save")}>{proposal.problems.length || proposal.lecture ? "초안 저장" : "원문만 저장"}</button>
+                  onClick={() => void submit("save")}>{hasItems ? "초안 저장" : "원문만 저장"}</button>
               </div>
               {!mode.vision && draft.image && <small>사진을 보관하고, 글자는 원문에 직접 입력할 수 있어요.</small>}
               {/* eslint-disable-next-line @next/next/no-img-element -- canvas가 만든 data: 주소라 next/image로 최적화할 수 없다 */}
@@ -341,11 +352,20 @@ export default function StudyAssistant() {
 
           <section className="sheep-body sheep-results" aria-label="등록 초안">
             <div className="sheep-results-title"><h3><ClipboardList size={19} /> 등록 초안</h3><span>{selectedCount}개 선택</span></div>
-            {draft.receipt ? <p className="sheep-greeting">저장 완료 · 강의 {Number(draft.receipt.lecture)}건 · 문제 {draft.receipt.problems}건{draft.receipt.exams ? " · 시험 연결 완료" : ""}</p> : <>
-              {!proposal.lecture && !proposal.problems.length && <p className="sheep-mode">원문을 붙여넣고 요청을 보내면 여기서 확인할 수 있어요.</p>}
-              {(uncertain > 0 || possibleMatches > 0) && <p className="sheep-mode">{[
+            {draft.receipt ? <p className="sheep-greeting">{[
+              "저장 완료",
+              `강의 ${Number(draft.receipt.lecture)}건`,
+              `문제 ${draft.receipt.problems}건`,
+              draft.receipt.terms !== undefined && `용어 ${draft.receipt.terms}건`,
+              draft.receipt.exams && "시험 연결 완료",
+              !!draft.receipt.skippedTerms && `이미 있던 용어 ${draft.receipt.skippedTerms}건은 그대로 두었어요`,
+            ].filter(Boolean).join(" · ")}</p> : <>
+              {!hasItems && <p className="sheep-mode">원문을 붙여넣고 요청을 보내면 여기서 확인할 수 있어요.</p>}
+              {(uncertain > 0 || possibleMatches > 0 || knownTerms > 0 || blankTerms > 0) && <p className="sheep-mode">{[
                 possibleMatches > 0 && `기존 문제 후보 ${possibleMatches}개`,
                 uncertain > 0 && `답 확인 필요 ${uncertain}개`,
+                knownTerms > 0 && `이미 있는 용어 ${knownTerms}개`,
+                blankTerms > 0 && `뜻 확인 필요 ${blankTerms}개`,
               ].filter(Boolean).join(" · ")}</p>}
               <fieldset disabled={locked}>
                 {proposal.lecture && <div className="sheep-result">
@@ -401,6 +421,19 @@ export default function StudyAssistant() {
                           change({ blankAnswers: item.blankAnswers.map((value, n) => n === i ? event.target.value : value) })} /></label>)
                         : <label>답<input maxLength={30000} value={item.answer} placeholder="답 확인 필요" onChange={(event) => change({ answer: event.target.value })} /></label>}
                     </>}
+                  </div>;
+                })}
+                {proposal.terms.map((item, index) => {
+                  function change(fields: Partial<typeof item>) {
+                    editProposal({ ...proposal, terms: proposal.terms.map((term, i) => i === index ? { ...term, ...fields } : term) });
+                  }
+                  return <div className="sheep-result" key={index}>
+                    <label className="sheep-check"><input type="checkbox" checked={item.selected} onChange={(event) =>
+                      change({ selected: event.target.checked })} /><BookA size={16} />용어 {index + 1}</label>
+                    <label>용어<input maxLength={80} value={item.word} onChange={(event) => change({ word: event.target.value })} /></label>
+                    <label>뜻<textarea rows={2} maxLength={3000} value={item.definition} placeholder="뜻 확인 필요"
+                      onChange={(event) => change({ definition: event.target.value })} /></label>
+                    {knownWords.has(termKey(item.word.trim())) && <small>이미 등록된 용어예요. 저장할 때 건너뛰어요.</small>}
                   </div>;
                 })}
                 {!!selectedCount && <button className="primary" type="button" disabled={!draft.revision || !!proposal.exam && !proposal.exam.title.trim()}
