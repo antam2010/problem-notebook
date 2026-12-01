@@ -1,0 +1,346 @@
+# 문제노트 기술 문서
+
+> 상태: **현황 분석 기준** (2026-11-30). 이 문서의 서술은 출처에 따라 세 가지로 나뉜다.
+>
+> - **결정**: `.moai/project/interview.md`(이하 `interview.md`)에 기록된 사용자 결정이다. 결정 로그도 포함한다. `interview.md` 줄 번호를 붙였다.
+> - **현재 코드**: 저장소에서 확인한 사실이다. 파일:줄을 붙였다.
+> - **권장안**: 이 문서를 만들며 오케스트레이터가 코드와 참조 프로젝트 dongle의 방식을 분석해 제안한 것이다. 사용자가 정한 것이 아니므로 "권장안 (출처: 2026-11-30 분석 보고, 확정 시점: …)"으로 표시하고, 확정 시점에 적은 SPEC의 계획 단계에서 사용자 확인을 거쳐 확정한다.
+>
+> dongle과 server-mini2의 세부 방식처럼 직접 확인하지 못한 내용은 "(추정)"으로 표시했다. §3의 항목과 §9의 마이그레이션 정책에는 `NAV:DEC` 토큰과 상태(결정 또는 권장안)를 붙여, 이후 SPEC이 같은 항목을 가리킬 수 있게 했다. 미결 항목(`OI-nn`) 목록은 `product.md` §8에 있다.
+>
+> 함께 보는 문서: `product.md`(기능·로드맵·미결 항목), `structure.md`(저장소·라우트·데이터·배포 구조), `codemaps/`(모듈 의존 관계·데이터 흐름).
+
+## 1. 기술 스택
+
+버전은 `package.json`의 지정값과 `package-lock.json`이 실제로 고정한 버전이다(2026-11-30 확인).
+
+### 실행에 쓰는 패키지
+
+| 패키지 | `package.json` | 고정 버전 | 용도 |
+|---|---|---|---|
+| `next` | 16.3.4 (`package.json:33`) | 16.3.4 | 화면·API·미들웨어. standalone 출력(`next.config.ts:4`) |
+| `react`, `react-dom` | 19.2.6 (`package.json:37`, `:39`) | 19.2.6 | 화면 |
+| `drizzle-orm` | 0.45.2 (`package.json:29`) | 0.45.2 | PostgreSQL(`drizzle-orm/postgres-js`)과 D1(`drizzle-orm/d1`) 접근 |
+| `postgres` | 3.4.7 (`package.json:35`) | 3.4.7 | PostgreSQL 드라이버. 연결 최대 5개, 연결 제한 시간 10초(`db/postgres/index.ts:11`) |
+| `zod` | ^3.25.76 (`package.json:46`) | 3.25.76 | 입력 검증. 화면과 서버가 같은 스키마를 쓴다 |
+| `lucide-react` | ^1.31.0 (`package.json:32`) | 1.31.0 | 아이콘(`app/`·`features/`의 11개 파일) |
+
+### 개발 도구
+
+| 패키지 | 버전 | 비고 |
+|---|---|---|
+| `typescript` | 5.9.3 (`package.json:65`) | `strict: true`(`tsconfig.json:11`) |
+| `eslint`, `eslint-config-next` | 9.39.4, 16.3.4 (`package.json:58-59`) | Next.js core-web-vitals와 TypeScript 규칙(`eslint.config.mjs:2-7`) |
+| `drizzle-kit` | 0.31.10 (`package.json:57`) | 마이그레이션 생성 |
+| `tailwindcss`, `@tailwindcss/postcss` | 4.2.1 (`package.json:63`, `:51`) | UI 키트용. 앱 스타일인 `app/globals.css`는 Tailwind를 가져오지 않는다 |
+| `@types/node` | 22.19.19 (`package.json:52`) | 실행 환경은 Node.js 24다. 타입 버전과 실행 버전이 다르다 |
+
+### Sites 전용 패키지(devDependencies)
+
+`@cloudflare/vite-plugin` 1.37.1, `@cloudflare/workers-types` 4.20260515.1, `@vitejs/plugin-react` 6.0.2, `@vitejs/plugin-rsc` 0.5.26, `react-server-dom-webpack` 19.2.6, `vinext` 1.0.0-beta.5, `vite` 8.0.13, `wrangler` 4.92.0, `json-rpc-2.0` 1.7.1, `raw-body` 3.0.2(`package.json:49-68`). 뒤의 두 패키지는 Sites 커넥터 미리보기 스크립트만 쓴다(`scripts/connector-preview/`, `scripts/vite/connector-preview-plugin.mjs:5`).
+
+### UI 키트(설치되어 있으나 화면에서 쓰지 않음)
+
+`components/ui/`의 61개 파일은 `app/`·`features/`에서 하나도 가져오지 않는다. 다음 17개 패키지는 `components/` 밖에서 쓰이지 않는다: `radix-ui`, `@base-ui/react`, `@shadcn/react`, `class-variance-authority`, `cmdk`, `embla-carousel-react`, `input-otp`, `next-themes`, `react-day-picker`, `react-hook-form`, `react-resizable-panels`, `recharts`, `sonner`, `vaul`, `date-fns`, `@hookform/resolvers`, `tw-animate-css`. 이 가운데 `date-fns`, `@hookform/resolvers`, `tw-animate-css`는 `components/ui/` 안에서도 쓰이지 않는다. `clsx`·`tailwind-merge`는 `lib/utils.ts`만 쓰고, `lib/utils.ts`는 UI 키트만 쓴다. ESLint는 이 파일들에 일부 규칙을 끈다(`eslint.config.mjs:16-25`).
+
+키트를 지우지 않고 두는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계)이다. ChatGPT Sites에서 이 키트를 쓸 수 있고, Sites 경로를 지우는 일은 이번 범위 밖이기 때문이다(`interview.md:40`).
+
+### 플랫폼
+
+| 항목 | 현재 | 목표 |
+|---|---|---|
+| Node.js | 이미지 `node:24-bookworm-slim`(`Dockerfile:1`, `:9`). `engines.node`는 `>=22.13.0`(`package.json:6`). 이 개발 PC는 v24.22.2 | 그대로 |
+| PostgreSQL | 로컬 compose `postgres:17-bookworm`(`compose.yaml:20`) | 운영은 호스트 PostgreSQL 18(`interview.md:16`). 로컬 버전 정렬은 OI-06 |
+| Sites | Cloudflare Workers + D1, 바인딩 이름 `DB`(`.openai/hosting.json`, `cloudflare-env.d.ts`) | 그대로 |
+
+## 2. 실행 환경 세 가지
+
+| 환경 | 용도 | 실행 명령 | DB | 인증 | 양 도우미 |
+|---|---|---|---|---|---|
+| ChatGPT Sites | ChatGPT에서 개발하고 미리보기 | `npm run dev`, `npm run build`(`package.json:10-11`). 일반 환경에서는 vinext CLI를 5173 포트로 띄운다(`scripts/run-framework.mjs:18-22`) | Cloudflare D1 | ChatGPT 인증 헤더(`app/chatgpt-auth.ts:21-40`). 로컬 미리보기는 `sites()` 플러그인이 헤더를 흉내 낸다(`scripts/vite/sites-vite-plugin.ts:32`, `:105-118`) | 규칙 모드만. 요청 안에서 바로 처리한다(`runtime/sites/assistant.ts:17-19`) |
+| 로컬 | PostgreSQL 동작 확인 | `docker compose up --build -d` 또는 `npm run db:migrate` 후 `npm run dev:node`(`README.md:19-27`) | 개발용 PostgreSQL 17 | HTTP Basic | `LITELLM_BASE_URL`·`LITELLM_MODEL`이 있으면 AI, 없으면 규칙 모드(`runtime/node/assistant.ts:35`) |
+| 운영 k3s | 실제 사용자가 접속 | 이미지의 `node server.js`, init 컨테이너가 마이그레이션(`deploy/k3s/deployment.yaml:25-28`, `:49`) | 운영 PostgreSQL(목표: 호스트 18) | 현재 HTTP Basic. 목표는 이메일·비밀번호 로그인(결정, `interview.md:31`). 세션을 PostgreSQL에 두는 방식은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계)이다(§3.6) | 현재 `after()`, 목표 작업 큐와 워커(결정, §3.7) |
+
+런타임은 실행 중의 환경 변수가 아니라 **빌드 도구**가 고른다. `next build`는 `@notebook-runtime/*` 별칭을 따라 `runtime/node/`를 묶고, Sites 빌드는 Vite 플러그인이 같은 별칭의 대상을 `runtime/sites/`로 바꾼다(`structure.md` §3). 세 환경의 데이터는 서로 동기화되지 않는다(`README.md:11`, `problem-notebook-spec.md` §5).
+
+## 3. 아키텍처 결정과 권장안
+
+각 항목의 **상태**는 결정(`interview.md`에 기록된 사용자 결정) 또는 권장안(오케스트레이터 제안) 가운데 하나다. 상태가 결정인 항목 안에도 `interview.md`에 없는 구현 세부가 있으면 그 줄에 권장안을 따로 표시했다.
+
+### 3.1 @NAV:DEC-SINGLE-NEXTJS — 하나의 Next.js 앱
+
+- **상태**: 결정(`interview.md:14`, `:17`, `:40`)
+- **결정**: 화면과 API를 하나의 Next.js 16 앱으로 운영하고 서버는 Node.js 24로 실행한다. 화면과 API를 나누지 않는다.
+- **근거**: 개인 프로젝트 규모이고, 현재 코드가 이미 App Router 라우트 처리기(`app/api/*/route.ts`)와 미들웨어(`proxy.ts`)로 서버 기능을 갖추고 있다.
+- **결과**: 이미지 하나에 화면·API·마이그레이션 스크립트가 함께 들어간다(`Dockerfile:12-18`). AI 워커도 이 이미지에서 실행 명령만 바꿔 띄운다(결정, `interview.md:18`). 다만 지금 이미지에는 워커 진입점이 없으므로 빌드 변경이 필요하다(§3.7).
+
+### 3.2 @NAV:DEC-DUAL-RUNTIME — 이중 런타임 유지와 세 가지 규칙
+
+- **상태**: 결정(`interview.md:20-23`, `:54`)
+- **결정**: ChatGPT Sites 런타임(Cloudflare Workers + D1)과 Node.js 런타임(PostgreSQL)을 함께 유지한다. Sites 전용 코드는 쓰지 않는 코드가 아니다.
+- **규칙 1**: 기준 소스는 GitHub 저장소 하나다. ChatGPT에서 만든 변경도 git으로 합친다(`interview.md:22`).
+- **규칙 2**: 운영 기준은 Node.js/PostgreSQL이다. Sites는 미리보기에 필요한 범위만 구현해도 된다. 예를 들어 AI는 규칙 모드만 두고 큐는 두지 않는다(`interview.md:21`).
+- **규칙 3**: CI는 Node 빌드와 Sites 빌드를 모두 확인한다(`interview.md:23`).
+- **근거**: 사용자가 ChatGPT와 로컬 양쪽에서 계속 개발한다(`interview.md:54`). 서버 코드가 작아 두 벌을 유지하는 부담이 크지 않다(`runtime/node` 444줄, `runtime/sites` 378줄).
+- **결과**: 서버 기능과 DB 스키마의 변경은 두 런타임에 모두 반영한다(`interview.md:20`). 새 런타임 모듈 이름은 영문 소문자만 쓸 수 있다(현재 코드 제약, `vite.config.ts:49`, `structure.md` §3). 검증 스키마와 도우미 로직은 지금 `app/*-model.ts`와 `runtime/*.ts`에 한 벌만 있다(현재 코드). 새 기능도 이 배치를 따르는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계)이다.
+
+### 3.3 @NAV:DEC-OWNER-SCOPE — owner로 시작하는 복합 키
+
+- **상태**: 결정(`interview.md:31`, 기존 `owner` 칸으로 사용자별 데이터를 나눈다). 복합 키 구조 자체는 현재 코드에 이미 있다.
+- **현재 코드**: 모든 표의 기본 키와 외래 키가 `owner`로 시작하고, 모든 조회와 수정에 `owner = 현재 사용자` 조건을 건다(`db/postgres/schema.ts:16`, `:28`, `:39-40`, `:51-53`, `:66`, `:79`).
+- **근거**: 사용자별 데이터 분리를 스키마 수준에서 보장한다. 외래 키가 같은 `owner` 안에서만 이어지므로 다른 사용자의 행을 참조할 수 없다.
+- **결과**: 공개 가입은 데이터 표를 바꾸지 않고 `owner`에 사용자 ID를 넣는 것으로 데이터를 나눈다(`interview.md:31`). 기존 `"owner"` 행을 첫 관리자에게 옮기는 방법은 아직 정하지 않았다. 부모·자식 표를 따로 UPDATE하면 순서와 관계없이 외래 키 위반이 나므로, 가능한 방법을 §9 "owner 이전"에 적었다(미결, OI-10).
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계): 새 데이터 표도 `(owner, id)` 복합 키로 만든다.
+
+### 3.4 @NAV:DEC-REVISION-CAS — revision 기반 낙관적 동시성
+
+- **상태**: 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계). 아래 규칙은 현재 코드에 있고, 이후 SPEC에서도 사용자가 편집하는 표에 이 규칙을 이어 쓰자는 것이 권장안이다.
+- **현재 코드**: 수정·삭제 요청은 마지막으로 읽은 `revision`을 함께 보낸다. 서버는 `revision`이 같은 행만 고치면서 값을 1 올리고, 맞는 행이 없으면 409를 돌려준다(`runtime/node/notes.ts:97-101`, `:111-114`, `runtime/http.ts:16`).
+- **멱등 생성**: 생성 요청은 클라이언트가 만든 UUID로 `ON CONFLICT DO NOTHING` 삽입을 하고, 같은 내용이 이미 있으면 그 행을 돌려준다. 그래서 같은 요청을 다시 보내도 두 번 생기지 않는다(`runtime/node/notes.ts:52`, `:74-87`).
+- **도우미 초안**: 같은 규칙을 원시 SQL로 구현했다(`runtime/assistant-store.ts:49-58`). 일괄 저장은 revision이 다르면 `state`를 NULL로 만들어 NOT NULL 제약 위반으로 트랜잭션 전체를 되돌린다(`runtime/assistant-store.ts:68-71`, `db/postgres/schema.ts:73`).
+- **결과**: 409를 받은 화면은 서버가 보낸 안내 문구("최신 내용을 확인해 주세요", `runtime/http.ts:16`)를 보여 준다(`app/api-client.ts:13-16`). 용어사전 화면은 409를 받으면 목록을 다시 읽는다(`app/glossary.tsx:178`).
+
+### 3.5 @NAV:DEC-HOST-POSTGRES — 호스트 PostgreSQL
+
+- **상태**: 결정(`interview.md:16`)
+- **결정**: 운영 DB는 server-mini2 호스트의 PostgreSQL 18에 앱 전용 계정과 DB를 만들어 쓴다(dongle 방식). k3s 안에 DB를 띄우지 않는다.
+- **근거**: 호스트에서 이미 운영하는 PostgreSQL을 다시 쓴다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계): 이 DB를 호스트 백업 대상에 넣는다. 백업 방식은 dongle의 restic 일일 백업을 따르는 것으로 보았다(추정, dongle 방식, §3.9).
+- **결과**: Pod는 `DATABASE_URL`로 호스트 DB에 접속한다. 작업 큐(§3.7)도 같은 DB를 쓰므로 새 인프라가 필요 없다. 로컬 compose는 17이라 운영과 버전이 다르다(OI-06).
+
+### 3.6 공개 가입과 로그인
+
+이 절은 두 항목으로 나뉜다. 가입·로그인의 범위는 사용자 결정이고(첫 항목), 세션 방식·첫 관리자 생성 방식·안전 장치는 권장안이다(둘째 항목). 항목마다 `NAV:DEC` 토큰을 따로 붙였다.
+
+#### @NAV:DEC-PUBLIC-SIGNUP — 공개 가입과 로그인 범위
+
+- **상태**: 결정(`interview.md:24`, `:28`, `:31`, `:53`, `:61`)
+- **결정**: 사용자별로 데이터를 나누기 위해 로그인을 둔다. 누구나 가입할 수 있다. 가입, 이메일 인증, 비밀번호 찾기, SMTP 메일 발송, 이용약관·개인정보 안내, 가입 열기·닫기 스위치, 로그인 시도·메일 발송 횟수 제한을 갖춘다. 기존 `owner` 칸으로 사용자별 데이터를 나누고, 기존 `"owner"` 데이터는 첫 관리자 계정에 연결한다. 공개 가입이므로 가입·메일·AI 사용량에 남용 방지 장치를 둔다.
+- **근거**: 데이터를 개인화하려면 로그인이 필요하다는 판단(`interview.md:53`)과 누구나 가입 선택(`interview.md:61`).
+- **결과**: 로그인을 들이면 `getNotebookUser()`(`runtime/node/auth.ts:14-17`)가 로그인한 사용자를 돌려주도록 바뀌고, 호출 11곳(`runtime/node/notes.ts`·`glossary.ts` 각 4곳, `study.ts` 3곳)과 도우미 주입 1곳(`runtime/node/assistant.ts:72`)이 함께 영향을 받는다. `proxy.ts`의 Basic 인증(`runtime/node/protection.ts:4-15`)과 401 때 보이는 "ChatGPT로 로그인" 링크(`features/problems/problem-list.tsx:71`)도 런타임별로 나눠야 한다.
+
+#### @NAV:DEC-AUTH-SESSION — 세션 방식, 첫 관리자, 안전 장치
+
+- **상태**: 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계). 사용자 확인 항목은 OI-09다.
+- **권장안**: 세션은 PostgreSQL 표에 저장하고 JWT는 쓰지 않는다. 세션 저장에도 Redis를 쓰지 않는다. 사용자가 정한 것은 큐 서버로 Redis를 들이지 않는다는 것이고(`interview.md:18`, `:40`), 이를 세션 저장까지 넓힌 것이 이 권장안이다. 첫 관리자 계정은 CLI로 만든다. Sites 런타임은 ChatGPT 인증을 그대로 쓴다(규칙 2, `interview.md:21`을 인증에 적용한 것).
+- **dongle에서 가져올 안전 장치**(추정, dongle 방식, 위와 같은 권장안): Argon2id 해시(m=19456, t=2, p=1), httpOnly·Secure·SameSite 쿠키, 세션 토큰은 다이제스트만 저장, Origin 허용 목록, 로그인 시도를 이메일별로 세기, 실패 원인을 드러내지 않는 일반화된 오류 문구, 없는 이메일에도 더미 검증을 수행해 응답 시간을 맞추기, 비밀번호 변경 시 모든 세션 폐기. 로그인 시도 제한을 둔다는 것 자체는 결정이고(`interview.md:31`), 이를 이메일별로 세는 것이 권장안이다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 3 가입 SPEC 계획 단계): 가입 스위치를 환경 변수 `SIGNUP_OPEN`으로 두고(dongle 방식, 추정), 가입·비밀번호 찾기 응답에서도 계정이 있는지 드러내지 않는다. 가입 스위치와 SMTP 메일 발송을 둔다는 것은 결정이며(`interview.md:31`), 메일 제공자는 OI-03에서 정한다(dongle은 Resend, 로컬은 Mailpit, `interview.md:46`).
+- **근거**: Redis를 들이지 않고 개인 프로젝트 규모를 생각하면 DB 세션이 가장 단순하다. 세션 행을 지우면 바로 로그아웃·강제 폐기가 된다. 첫 관리자를 CLI로 만들면 가입을 닫아 둔 채로 첫 계정을 만들 수 있다.
+- **결과**: 이 권장안이 확정되면 `getNotebookUser()`는 세션 쿠키로 세션 표를 조회하게 된다.
+
+### 3.7 @NAV:DEC-AI-JOB-QUEUE — PostgreSQL 작업 큐와 별도 워커
+
+- **상태**: 결정(`interview.md:18`, `:32`, `:37`, `:58-59`). 아래 권장안 두 줄은 `interview.md`에 없는 구현 세부다.
+- **현재 방식**: `send` 요청이 초안 JSON 안에 작업 `{ state: "queued", lease: 0 }`을 넣어 revision 조건으로 저장하고(`runtime/assistant-service.ts:112-114`), `after()`로 응답 뒤 같은 웹 프로세스에서 실행을 예약한다(`runtime/assistant-service.ts:115`, `runtime/node/assistant.ts:72`). 실행 시 4분 lease를 잡고(`runtime/assistant-service.ts:26`) LiteLLM을 150초 제한으로 호출한다(`runtime/node/assistant.ts:51`). 서버가 다시 시작돼도 남은 작업을 다시 잡는 정리 과정이 없으며, 화면이 열려 있을 때 lease가 지난 작업을 `resume`으로 다시 부를 뿐이다(`app/study-assistant.tsx:132-134`).
+- **종료 시 동작**: Next.js는 SIGTERM을 받으면 서버를 닫으면서 남은 `after()` 작업을 기다린다(`node_modules/next/dist/server/lib/start-server.js:389`, `node_modules/next/dist/server/next-server.js:1416-1438`). 그러나 현재 Deployment에는 `terminationGracePeriodSeconds`가 없어 Kubernetes 기본값 30초 뒤 강제 종료된다. 150초짜리 호출은 중간에 끊길 수 있다.
+- **결정**: PostgreSQL 작업 표(대기·진행·완료·실패, 재시도 횟수, lease)를 두고 별도 워커가 작업을 처리한다. 워커는 웹과 같은 이미지에서 실행 명령만 다르게 띄운다. 웹 요청은 작업을 접수하자마자 응답하고 AI를 호출하지 않는다. 결과는 등록 초안으로 저장하고 자동 등록하지 않는다. Redis·BullMQ는 쓰지 않는다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계): 워커는 `FOR UPDATE SKIP LOCKED`로 작업을 가져간다. 그러면 워커를 여러 개 띄워도 한 작업을 두 번 잡지 않는다. 사용자별 AI 사용량 제한(OI-01)은 작업을 접수할 때 검사한다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계): 워커 Deployment의 `terminationGracePeriodSeconds`를 LiteLLM 제한 시간 150초보다 넉넉한 180초 이상으로 둔다.
+- **근거**: 사용자는 AI 처리를 웹에서 기다리지 않고 큐에서 처리해 화면이 알아서 갱신되기를 원한다(`interview.md:58`). 같은 PostgreSQL을 쓰면 새 서버가 필요 없다.
+- **결과**: 실행 이미지에는 Next standalone 출력과 마이그레이션에 필요한 파일·모듈만 복사된다(`Dockerfile:12-18`). Next standalone 출력에는 별도 워커 진입점이 들어가지 않으므로, 워커 진입점과 그 의존성(zod, 도우미 로직 등)을 따로 빌드해 이미지에 넣어야 한다. 워커 진입점은 로드맵 4에서 만들고, 이미지에 넣는 빌드 변경과 그 방법은 운영 배포 SPEC(로드맵 6)에서 정한다. Sites 런타임은 큐 없이 규칙 모드로 남는다(§3.2 규칙 2). 초안에 사진을 담는 방식은 OI-08에서 다시 정한다.
+
+### 3.8 @NAV:DEC-AI-NOTIFY-POLLING — 앱 안 알림과 진행 중일 때만 하는 확인
+
+- **상태**: 결정(`interview.md:32`, `:38-39`, `:60`). 확인 간격과 구현 방식은 아래 권장안이다.
+- **현재 방식**: 도우미 패널이 열려 있고 작업이 진행 중일 때만 2,300ms마다 초안을 다시 읽는다(`app/study-assistant.tsx:122-151`). 패널을 닫으면 결과가 나와도 알 수 없다.
+- **결정**: 결과는 앱 화면 안에서만 알린다(토스트, 양 도우미 배지). 진행 중인 작업이 있을 때만 몇 초 간격으로 확인한다. 브라우저 알림과 푸시는 하지 않는다. SSE는 후속 후보로 두고, 화면은 그대로 둔 채 확인 방식만 바꿀 수 있게 설계한다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계): 확인 간격의 구체 값과 진행 상태를 읽어 올 API는 이 SPEC에서 정한다. "진행 중 작업 확인 → 완료 시 알림" 로직을 한곳에 모아 나중에 이 부분만 SSE로 바꿀 수 있게 한다. 알림은 지금 화면 사이의 갱신 신호로 쓰는 `window` 사용자 정의 이벤트(`assistant-updated`, `assistant-committed`, `app/study-assistant.tsx:69`, `:183`, `app/notebook.tsx:145`)에 붙인다.
+- **근거**: 개인 프로젝트 규모에서는 폴링이 가장 단순하고, 진행 중일 때만 확인하면 부하도 작다.
+
+### 3.9 @NAV:DEC-DEPLOY-SERVER-MINI2 — server-mini2 기반 k3s 배포
+
+- **상태**: 결정(`interview.md:19`, `:34`, `:46`). dongle 방식의 세부는 아래 권장안이다.
+- **결정**: k3s 매니페스트·Ingress·Secret은 server-mini2 저장소에서 kustomize로 관리하고(dongle 방식), 이 저장소에는 Dockerfile·CI·배포 스크립트만 둔다. 요청 경로는 Cloudflare → 호스트 nginx → k3s Traefik → Pod다. 이미지는 GHCR에 올리고 GitHub Actions self-hosted runner로 배포한다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계): 아래 dongle 방식의 세부를 그대로 따른다. 세부 내용도 server-mini2 저장소를 확인하기 전이라 추정이다. 매니페스트 위치 `k8s/apps/<app>/overlays/prod`, 이미지 태그 `vX.Y.Z`와 `sha-<commit>`(latest 금지), `v*` 태그로 도는 `release.yml`과 self-hosted runner의 `deploy.yml`, 호스트의 env 파일로 직접 만드는 Secret, Cloudflare 프록시와 Full(strict) 모드의 Origin 인증서, restic 일일 백업(R2·SFTP), Loki·Grafana·Alloy 로그 수집. 현재 `deploy.sh`가 `:latest`를 거부하는 규칙(`deploy/k3s/deploy.sh:15-19`)도 새 배포 경로에서 지킨다.
+- **근거**: 같은 호스트에서 운영하는 다른 앱과 배포·운영 방식을 맞춘다.
+- **결과**: 운영 배포 SPEC은 server-mini2 저장소 확보(OI-05)와 서비스 주소(OI-04)가 정해진 뒤에 시작한다.
+
+### 3.10 @NAV:DEC-TEST-STRATEGY — 테스트 전략
+
+- **상태**: 결정(`interview.md:44`, `:57`). 사용자가 테스트 방식을 오케스트레이터에 맡겼고(`interview.md:57`), 정한 내용이 `interview.md:44`에 기록되었다. 방법론과 도입 순서는 아래 권장안이다.
+- **결정**: Vitest로 단위·통합 테스트를 하고, 통합 테스트는 테스트용 PostgreSQL 컨테이너에 붙인다. Playwright로 로그인 이후 핵심 흐름 2~3개를 확인한다. GitHub Actions CI는 lint → 타입 검사 → 테스트 → Node 빌드 → Sites 빌드 순서로 돈다. 새 코드 커버리지는 85% 이상이고, 기존 코드는 바꿀 때 테스트를 더한다.
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계): 기존 코드를 바꿀 때는 DDD(분석 → 현재 동작을 고정하는 테스트 → 개선), 완전히 새로운 모듈은 TDD로 진행한다. `quality.yaml`의 `development_mode`는 `ddd`·`tdd` 가운데 하나만 받으므로(`.moai/config/sections/quality.yaml:3-4`), 값을 지금의 `tdd`에서 `ddd`로 바꾼다. 테스트가 없는 기존 프로젝트에 `/moai project`가 정하는 값과 같다(`.claude/skills/moai/workflows/project/doc-generation.md:270`). 새 모듈만 다루는 SPEC은 run 단계에서 `manager-develop`의 `cycle_type`을 `tdd`로 지정해 위임한다(`.claude/skills/moai/workflows/run.md:37`, `:39`). SPEC마다 `cycle_type`을 따로 지정하는 절차가 실제로 통하는지는 이 SPEC에서 확인한다(추정).
+- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계): Playwright는 로그인이 생기는 로드맵 2에서 들인다(Vitest와 CI는 로드맵 1에서 들인다). 첫 흐름은 로그인 → 문제 저장 → 시험 복습이고, 이후 SPEC이 흐름을 더한다(예: 로드맵 4의 도우미 초안 일괄 저장).
+- **근거**: 현재 테스트가 0개다(`interview.md:44`). 인증 교체처럼 넓은 변경을 안전하게 하려면 현재 동작부터 테스트로 고정해야 한다. Playwright가 확인할 "로그인 이후" 흐름은 로드맵 2가 끝나야 생긴다.
+- **결과**: 커버리지 목표 85%는 설정과 같다(`quality.yaml:16`).
+
+## 4. 인프라 제약
+
+### 환경 변수
+
+이름만 적는다. 값은 `.env`(로컬, git 제외 `.gitignore:30`)와 k3s Secret `problem-notebook`(`deploy/k3s/deployment.yaml:30-90`)에 둔다. 템플릿은 `.env.example`이다.
+
+| 이름 | 쓰는 곳 | 현재 동작 |
+|---|---|---|
+| `DATABASE_URL` | 앱(`db/postgres/index.ts:9-10`), 마이그레이션(`scripts/migrate-postgres.mjs:5`) | 필수. 앱은 첫 DB 접근 때 오류를 내고, 마이그레이션 스크립트는 시작하자마자 멈춘다 |
+| `NOTEBOOK_USER` | HTTP Basic 사용자 이름(`runtime/node/auth.ts:9`) | 선택, 기본값 `notebook`. 로그인·세션 SPEC 이후 쓰지 않게 된다 |
+| `NOTEBOOK_PASSWORD` | HTTP Basic 비밀번호(`runtime/node/auth.ts:5-6`) | 없으면 모든 보호 대상 요청이 401이다 |
+| `POSTGRES_PASSWORD` | 로컬 compose의 DB(`compose.yaml:24`) | 로컬 전용 |
+| `NOTEBOOK_BIND`, `NOTEBOOK_PORT` | 로컬 compose의 앱 포트(`compose.yaml:13`) | 기본 `127.0.0.1:8080`. 이 개발 PC에서는 8080을 다른 컨테이너가 이미 쓰고 있다(2026-11-30 확인) |
+| `LITELLM_BASE_URL`, `LITELLM_MODEL` | 양 도우미(`runtime/node/assistant.ts:26-27`) | 둘 다 있어야 AI 모드다(`runtime/node/assistant.ts:73`) |
+| `LITELLM_API_KEY` | 양 도우미(`runtime/node/assistant.ts:29`, `:52`) | 선택. 있으면 `Authorization: Bearer`로 보낸다 |
+| `LITELLM_VISION_MODEL` | 사진 판독 모델(`runtime/node/assistant.ts:28`, `:45`) | 선택. 없으면 사진을 모델에 보내지 않는다 |
+
+가입 스위치와 SMTP 접속 정보는 결정된 기능이고(`interview.md:31`), 그 변수 이름은 각 SPEC에서 정한다. Origin 허용 목록 변수를 둘지는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계)에 달려 있다(§3.6).
+
+### 이미지와 컨테이너
+
+| 항목 | 현재 값 | 근거 |
+|---|---|---|
+| 이미지 | 2단계 빌드, standalone 출력, 크기 387 MB | `Dockerfile:1-21`, `.moai/state/verify/bf7c1846/summary.txt:5` |
+| 실행 사용자 | `node`(UID 1000), 비루트 | `Dockerfile:19`, `deploy/k3s/deployment.yaml:19-22` |
+| 포트 | 컨테이너 3000, Service 80 → `http` | `Dockerfile:11`, `:20`, `deploy/k3s/service.yaml:11-14` |
+| 상태 확인 | `GET /api/healthz`가 `select 1 from notes limit 0`을 실행한다. 인증을 거치지 않는다 | `runtime/node/health.ts:5`, `proxy.ts:8` |
+| 확인 주기 | 시작 확인 5초 간격 최대 24회(약 120초), 준비 확인 10초, 생존 확인은 TCP 15초 | `deploy/k3s/deployment.yaml:94-111` |
+| 자원 | 앱 요청 100m·128Mi, 한도 1 CPU·512Mi. init 요청 50m·96Mi, 한도 500m·256Mi | `deploy/k3s/deployment.yaml:35-41`, `:112-118` |
+| securityContext | `runAsNonRoot`, UID·GID 1000, seccomp `RuntimeDefault`, 권한 상승 금지, capabilities 전부 제거, 서비스 계정 토큰 미장착 | `deploy/k3s/deployment.yaml:18-24`, `:42-45`, `:119-122` |
+| 기타 | 복제본 1개, `progressDeadlineSeconds: 300`. `readOnlyRootFilesystem`과 `terminationGracePeriodSeconds`는 설정하지 않았다 | `deploy/k3s/deployment.yaml:8-9` |
+| 워커 | 들어 있지 않다. 실행 단계는 standalone 출력, 정적 파일, `public/`, 마이그레이션 SQL과 스크립트, `postgres`·`drizzle-orm` 모듈만 복사한다 | `Dockerfile:12-18` |
+
+목표 구성에서는 웹과 워커 두 Deployment를 둔다(결정, `interview.md:34`). 워커는 같은 이미지에서 실행 명령만 바꿔 띄우므로(결정, `interview.md:18`), Next standalone 출력에 들어가지 않는 워커 진입점과 그 의존성을 이미지에 넣는 빌드 변경이 필요하다. 이 변경은 운영 배포 SPEC(로드맵 6)에서 한다(§3.7). 워커의 `terminationGracePeriodSeconds`를 180초 이상으로 두는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계)이다(§3.7).
+
+### 마이그레이션 실행 방식
+
+- **현재**: init 컨테이너 `migrate`가 `node scripts/migrate-postgres.mjs`를 실행한다(`deploy/k3s/deployment.yaml:25-28`). 스크립트는 `pg_advisory_lock(347611929, 1)`을 잡은 뒤 `drizzle-postgres/`를 적용하므로(`scripts/migrate-postgres.mjs:9-10`), Pod 여러 개가 동시에 떠도 마이그레이션은 하나씩 돈다. compose나 `docker run`으로 띄우면 Dockerfile 시작 명령이 같은 스크립트를 먼저 실행한다(`Dockerfile:21`).
+- **dongle**: 롤아웃 전에 마이그레이션을 따로 실행한다(k8s Job으로 추정).
+- **선택 시점**: 운영 배포 SPEC에서 정한다. 워커 Deployment가 생기면 init 컨테이너 방식은 웹·워커 각 Pod가 시작할 때마다 마이그레이션을 확인하게 된다는 점을 함께 따진다.
+
+## 5. 보안 기준
+
+"목표의 출처" 칸이 결정과 권장안을 가른다. 권장안 줄은 모두 출처가 2026-11-30 분석 보고이고, 확정 시점은 칸에 적었다.
+
+| 항목 | 현재 | 목표 | 목표의 출처 |
+|---|---|---|---|
+| 인증 | 단일 계정 HTTP Basic. SHA-256 다이제스트를 `timingSafeEqual`로 비교한다(`runtime/node/auth.ts:10-11`). 로그아웃할 방법이 없다 | 이메일·비밀번호 가입과 로그인 | 결정(`interview.md:31`, `:53`) |
+| 비밀번호 저장·세션 | 없음 | Argon2id 해시, PostgreSQL 세션 표, httpOnly·Secure·SameSite 쿠키, 토큰 다이제스트만 저장, 비밀번호 변경 시 전체 폐기(§3.6) | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 사용자 구분 | 모든 요청의 사용자가 `"owner"` 하나다(`runtime/node/auth.ts:16`) | 로그인한 회원의 사용자 ID | 결정(`interview.md:31`) |
+| CSRF | 쓰기 요청의 `Content-Type: application/json` 검사뿐이다(`runtime/http.ts:6`). Origin 확인이 없다 | Origin 허용 목록 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 횟수 제한 | 없음 | 로그인 시도, 메일 발송, AI 사용량(정책은 OI-01) | 결정(`interview.md:24`, `:31`). 로그인 시도를 이메일별로 세는 방식은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 계정 열거 방지 | 해당 없음 | 일반화된 오류 문구, 없는 이메일에도 더미 검증 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 보안 헤더 | 없음. `poweredByHeader: false`만 있다(`next.config.ts:5`) | 보안 헤더를 붙인다. nginx와 앱 가운데 어디서 붙일지도 함께 정한다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+| 응답 캐시 | API 응답은 `private, no-store`(`runtime/http.ts:2`) | 유지 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 입력 검증 | zod 스키마와 본문 길이 상한(`structure.md` §2) | 유지. 새 API도 같은 방식 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| AI 출력 | 모델 응답을 zod로 다시 검증하고(`runtime/node/assistant.ts:56-61`, `runtime/assistant-service.ts:30`), 원문을 데이터로 다루라고 지시한다(`runtime/node/assistant.ts:43`). 결과는 초안으로만 저장한다 | 결과는 초안으로만 저장한다. 응답 재검증과 데이터 취급 지시는 유지한다 | 초안 저장은 결정(`interview.md:37`, `:59`). 재검증·지시 유지는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계) |
+| 비밀 값 | `.env*`는 git과 이미지에서 제외된다(`.gitignore:30`, `.dockerignore:9`) | Secret은 server-mini2에서 관리한다(§3.9) | 결정(`interview.md:19`) |
+| 컨테이너 | 비루트 실행, 권한 제거(§4) | 유지 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+| Sites | ChatGPT 플랫폼이 붙이는 `oai-authenticated-user-*` 헤더를 믿는다(`app/chatgpt-auth.ts:11-25`) | 유지(Sites 전용) | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §3.6 |
+| 로그 노출 | 도우미 오류는 오류 이름만 남긴다(`runtime/assistant-service.ts:34`, `:100`) | 유지. 요청 본문·쿠키·토큰은 남기지 않는다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+
+## 6. 로깅·오류 형식
+
+### 현재
+
+- 앱이 직접 남기는 로그는 `console.error` 두 곳뿐이며 오류 이름만 적는다(`runtime/assistant-service.ts:34`, `:100`). 처리기에서 다시 던진 예외(예: `runtime/node/notes.ts:71`)는 Next.js 기본 처리에 맡겨져 500이 되며, 그 로그도 Next.js 기본 형식으로 남는다(JSON이 아니다, 추정).
+- 요청 로그와 요청 ID가 없다.
+- API 오류 응답은 `{ "error": "<한국어 안내 문구>" }`와 HTTP 상태 코드다(`runtime/http.ts:15-16`). 기계가 읽을 오류 코드는 없다. 클라이언트는 문구를 그대로 보여 주고 상태 코드로만 분기한다(`app/api-client.ts:13-16`, `app/notebook.tsx:115`).
+- `/api/healthz`는 일반 텍스트 `ok` 또는 `unavailable`을 돌려준다(`app/api/healthz/route.ts:8`, `:10`).
+
+### 목표
+
+로그 형식은 `interview.md`에서 다루지 않았다. 아래 세 항목은 모두 권장안이다.
+
+- 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계): 표준 출력으로 한 줄에 JSON 하나씩 남겨 호스트의 Loki·Grafana·Alloy가 수집하게 한다(dongle 방식, 추정). 시각, 수준, 요청 ID, 경로, 메서드, 상태 코드, 처리 시간을 남기고 요청 본문·쿠키·`Authorization`·토큰은 남기지 않는다.
+- 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계): 워커도 같은 형식으로 작업 ID, 시도 횟수, 결과를 남긴다.
+- 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계): 오류 응답의 `error` 문구는 그대로 두고, 기계가 읽을 코드가 필요하면 칸을 더하는 방식으로 넓힌다. 기존 화면이 문구와 상태 코드만 보므로 하위 호환이 유지된다.
+
+## 7. CI/CD
+
+### 현재
+
+- GitHub Actions 워크플로는 라벨 동기화 `label-sync.yml` 하나뿐이다(`.github/workflows/`). 빌드·테스트·배포 워크플로가 없다.
+- 이미지는 손으로 빌드한다. README의 `git archive HEAD | docker build` 절차는 커밋이 없는 지금 실패한다(`README.md:51-55`).
+- 배포는 `deploy/k3s/deploy.sh`를 손으로 실행한다(`README.md:64-73`).
+- 로컬 git 훅: `.git/hooks/`에 `.git_hooks/`와 같은 파일이 설치되어 있다(`structure.md` §7). pre-commit은 스테이징한 Go 파일이 있을 때 gofmt·go vet을 돌리고(이 저장소에는 Go 파일이 없다), `moai`가 PATH에 있으면 `moai gate`를 돌린다(`.git/hooks/pre-commit:12-71`). 우회 변수는 `SKIP_MOAI_PRECOMMIT=1`이다(`:3`, `:7`). pre-push(`.git/hooks/pre-push`)는 `Makefile`이 있을 때만 `make ci-local`을 돌리는데 `Makefile`이 없어 건너뛴다(`:24-37`). 그다음 `moai`가 PATH에 있으면 푸시할 커밋의 제목을 `moai hook pre-push`로 검사한다(`:53-76`). 훅 주석에 따르면 이 검사는 커밋 규칙 설정의 `enforce_on_push`가 켜져 있을 때만 막는데(`:55-56`), 지금 값은 `false`다(`.moai/config/sections/git-convention.yaml:23`). `moai hook pre-push`는 실행해 보지 않았다.
+
+### 목표
+
+| 단계 | 시점 | 내용 | 출처 |
+|---|---|---|---|
+| CI | push, pull request | `npm ci` → `npm run lint` → `npx tsc --noEmit` → Vitest(테스트용 PostgreSQL) → `npm run build:node` → `npm run build`(Sites) | 결정(`interview.md:23`, `:44`). 새 코드 커버리지가 85% 미만이면 CI를 실패시키는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계) |
+| Release | `v*` 태그 | 이미지를 빌드해 GHCR에 올린다. 태그는 `vX.Y.Z`와 `sha-<commit>`이고 `latest`는 쓰지 않는다(§3.9) | GHCR은 결정(`interview.md:34`). 태그 규칙과 `v*` 태그 실행은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+| Deploy | Release 뒤 | server-mini2의 self-hosted runner가 kustomize 오버레이를 적용하고 롤아웃을 확인한다. 오버레이는 server-mini2 저장소에 있다 | self-hosted runner와 kustomize는 결정(`interview.md:19`, `:46`). 롤아웃 확인 절차는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+
+## 8. 테스트·품질 기준
+
+### 현재 측정값(2026-11-30)
+
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| 테스트 | 테스트 파일 0개, 테스트 실행기 없음 | `package.json:8-20`에 테스트 명령이 없다 |
+| 타입 검사 | `tsc --noEmit` 오류 0 | `summary.txt:2`, `typecheck.log`(빈 파일) |
+| lint | `npm run lint` 종료 코드 1, 26건(오류 11, 경고 15) | `summary.txt:3`, `lint.log` |
+| Node 빌드 | 성공 | `summary.txt:1`, `build-node.log` |
+| Sites 빌드 | `npm run build` 종료 코드 0(6초) | `summary.txt:19`, `build-sites.log`(§10) |
+
+lint 오류 11건은 `react-hooks/set-state-in-effect` 7건(`app/glossary.tsx:34`, `app/input-tools.tsx:42`, `app/lecture-editor.tsx:108`·`:150`, `app/notebook.tsx:146`·`:173`·`:211`)과 `@next/next/no-html-link-for-pages` 4건(`app/lecture-editor.tsx:232`, `app/notebook.tsx:402`·`:409`, `app/study-panels.tsx:160`)이다. 경고 15건은 `@next/next/no-img-element` 6건, `react-hooks/exhaustive-deps` 5건, `@typescript-eslint/no-unused-vars` 4건이다. 경로는 모두 `.moai/state/verify/bf7c1846/` 아래 파일이다.
+
+### 목표
+
+- 결정(`interview.md:35`): lint 오류 0(로드맵 1). 경고를 어디까지 줄일지는 기반 정리 SPEC에서 정한다.
+- 결정(`interview.md:44`): Vitest 단위·통합 테스트. 통합 테스트는 테스트용 PostgreSQL 컨테이너에 붙인다. 컨테이너 구성을 dongle의 `compose.test.yaml`처럼 하는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계)이다(추정, dongle 방식).
+- 결정(`interview.md:44`): Playwright로 로그인 이후 핵심 흐름 2~3개를 확인한다. 도입 시점과 흐름은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계)이다. 로드맵 2에서 들여 로그인 → 문제 저장 → 시험 복습을 확인하고, 로드맵 4에서 도우미 초안의 일괄 저장을 더한다(§3.10).
+- 결정(`interview.md:44`): 새 코드 커버리지 85% 이상, 기존 코드는 바꿀 때 테스트를 더한다.
+- 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계): 방법론은 기존 코드 DDD, 새 모듈 TDD다(§3.10). 현재 동작을 먼저 고정할 후보는 `parseProblemPaste`(`app/note.ts:40-57`), `validAnswers`(`app/note.ts:25-28`), `previewProposal`(`app/assistant-model.ts:60-81`), revision 409 흐름(`runtime/node/notes.ts:90-115`), 출제 번호 오름차순 검사(`runtime/node/study.ts:84-85`), 일괄 저장 트랜잭션(`runtime/assistant-store.ts:60-101`)이다.
+
+## 9. DB 마이그레이션
+
+| 작업 | 명령 | 설정·위치 |
+|---|---|---|
+| PostgreSQL 변경분 생성 | `npm run db:generate:postgres`(`package.json:19`) | `drizzle.postgres.config.ts` → `drizzle-postgres/` |
+| PostgreSQL 적용 | `npm run db:migrate`(`package.json:15`) | `scripts/migrate-postgres.mjs` |
+| D1 변경분 생성 | `npm run db:generate`(`package.json:14`) | `drizzle.config.ts` → `drizzle/` |
+| D1 적용 | Sites 배포 과정에서 플랫폼이 적용 | `structure.md` §4 |
+
+- **잠금**: `pg_advisory_lock(347611929, 1)`은 세션 단위 잠금이라 스크립트가 연결을 닫을 때 풀린다(`scripts/migrate-postgres.mjs:7-13`).
+- **두 스키마**: 스키마를 바꾸면 `db/postgres/schema.ts`와 `db/schema.ts`를 함께 고치고 두 명령으로 각각 생성한다. 이력 개수가 다르므로(PostgreSQL 2개, D1 5개) 파일 번호로 짝을 맞추지 않는다.
+- **@NAV:DEC-MIGRATION-ADDITIVE — 더하기만 하는 마이그레이션**
+  - **상태**: 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계). `interview.md`에는 마이그레이션 정책이 없다.
+  - **권장안**: 표·칸·색인은 추가만 한다. 이름 바꾸기와 삭제는 새 칸 추가 → 데이터 이전 → 코드 전환 → 다음 릴리스에서 정리하는 순서로 나눈다.
+  - **근거**: 이전 이미지로 되돌려도 DB 스키마는 되돌아가지 않으므로(`README.md:77`), 앞선 이미지가 새 스키마에서도 돌아가야 한다.
+- **owner 이전(미결, OI-10)**: 기존 `"owner"` 데이터를 첫 관리자에게 연결하는 방법은 로그인·세션 SPEC(로드맵 2)이 아래 세 가지 가운데 하나로 고른다.
+  - **개별 UPDATE는 쓸 수 없다**: 세 외래 키가 모두 `ON UPDATE NO ACTION`이라(`drizzle-postgres/0000_zippy_carnage.sql:54-56`), 부모·자식 표를 UPDATE 문 여러 개로 따로 바꾸면 순서와 관계없이 외래 키 위반이 난다. 2026-11-30 PostgreSQL 17에서 확인했다. `notes`를 먼저 바꾸면 `exam_questions_owner_note_id_notes_owner_id_fk`, `exam_questions`를 먼저 바꾸면 `exam_questions_owner_exam_id_exams_owner_id_fk`, `courses`를 먼저 바꾸면 `exams_owner_course_id_courses_owner_id_fk` 위반이었다(`.moai/reports/plan-audit/PROJECT-review-1.md` D2와 같은 날 일회용 PostgreSQL 17.12 컨테이너 재현, 컨테이너는 확인 뒤 삭제. 재현 SQL과 결과는 `.moai/state/verify/bf7c1846/fk-test.sql`, `fk-test.out`).
+  - **(a) 데이터 변경 CTE 한 문장**: 외래 키로 이어진 네 표(`courses`, `exams`, `notes`, `exam_questions`)를 데이터 변경 CTE 하나로 한 문장에서 함께 바꾼다. 위 확인에서 성공한 방식이다. 외래 키가 없는 `glossary`·`assistant_drafts`는 같은 트랜잭션에서 따로 바꿔도 된다. 스키마는 바꾸지 않는다.
+  - **(b) 외래 키를 `ON UPDATE CASCADE`로 바꾼 뒤 부모 표를 바꾸기**: 제약을 지우고 다시 만드는 마이그레이션이므로 위 "더하기만 하는 마이그레이션"(권장안)과 맞지 않고, D1 스키마도 같이 바꿀지 정해야 한다. 또 CASCADE로 바꿔도 부모 표를 문장 여러 개로 따로 바꾸면 실패했다. `exam_questions`가 `exams`와 `notes` 두 부모를 같은 `owner` 칸으로 가리켜서, 한쪽 부모의 변경이 연쇄되는 순간 다른 쪽 외래 키가 깨지기 때문이다. 강의에 연결되지 않은 시험(`course_id`가 NULL)은 `courses`에서 연쇄되지 않는다. 같은 재현에서 성공한 것은 `courses`, 강의가 없는 `exams`, `notes`를 한 문장(데이터 변경 CTE)에서 함께 바꾼 경우뿐이었다.
+  - **(c) 첫 관리자의 사용자 ID를 `"owner"`로 두기**: 데이터를 옮기지 않는다. 대신 이 ID는 다른 회원에게 줄 수 없고, 로드맵 2에서 정할 회원 ID 형식과 다를 수 있다.
+
+## 10. 검증 기록
+
+2026-11-30 운영 이미지 스모크 확인과 Sites 빌드 확인. 근거 파일은 `.moai/state/verify/bf7c1846/summary.txt`이고, 같은 디렉터리에 `build-node.log`, `build-sites.log`, `lint.log`, `docker-build.log`, `typecheck.log`, `pg-run.log`, 외래 키 재현 기록(`fk-test.sql`, `fk-test.out`), 참조 수 계산 기록(`fanin.mjs`, `fanin.out`)이 있다. 이 디렉터리는 로컬 기록이며 git에 올리지 않는다(첫 커밋 전에 무시 규칙에 추가, `structure.md` §7).
+
+| 확인 항목 | 결과 | 근거 |
+|---|---|---|
+| 의존성 설치 | Docker 빌드 안의 `npm ci`가 684개 패키지를 설치 | `docker-build.log:31`, `:35` |
+| Node 빌드 | `npm run build:node` 성공(Next.js 16.3.4 Turbopack). 라우트 `/`, `/lecture/[id]`, `/api/{assistant,glossary,healthz,notes,study}`와 Proxy(Middleware) | `build-node.log:5`, `:17-28` |
+| 타입 검사 | 오류 0 | `summary.txt:2` |
+| lint | 종료 코드 1, 26건(§8) | `summary.txt:3` |
+| 이미지 | 빌드 성공, 387 MB | `summary.txt:4-5` |
+| 마이그레이션 | 일회용 `postgres:17-bookworm`과 이미지로 실행해 표 6개 생성 | `summary.txt:6`, `:17`, `pg-run.log:1` |
+| 인증 | `GET /` 인증 없이 401, 인증하면 200. `GET /api/notes` 인증 없이 401 | `summary.txt:8-10` |
+| 쓰기와 읽기 | `POST /api/notes` 201, 이어진 `GET`이 만든 노트를 돌려줌 | `summary.txt:11-12`, `:16` |
+| 다른 API | `/api/study`, `/api/glossary`, `/api/assistant` 모두 200 | `summary.txt:13-15` |
+| 상태 확인 | `/api/healthz` 응답 확인 | `summary.txt:7` |
+| Sites 빌드 | `npm run build` 종료 코드 0(6초). `.sites-runtime/`이 없어 portable 프로필로 돌았고, 로그에 vinext 빌드가 찍혔다(`build-sites.log:2-6`). 출력은 `dist/standalone/`이다(`build-sites.log:31`) | `summary.txt:19`, `build-sites.log` |
+| Sites 런타임 교체 | 빌드 결과 `dist/`에서 ChatGPT 인증 머리글 문자열(`oai-authenticated-user`, `app/chatgpt-auth.ts`)이 든 파일 2개, D1 바인딩 모듈 `cloudflare:workers`(`db/index.ts:1`, `runtime/sites/assistant.ts:1`)를 가져오는 파일 4개, Node 인증의 `NOTEBOOK_PASSWORD`(`runtime/node/auth.ts:5-6`)가 든 파일 0개. Sites 쪽 런타임 모듈이 묶이고 Node 쪽 인증은 빠졌으므로, `runtime/selected/` 교체가 동작한 것으로 본다(§2). 파일 수에는 `dist/server/`와 `dist/standalone/`에 같은 조각이 두 번 들어 있다 | 2026-11-30 `grep -rl`로 `dist/` 확인. `dist/`는 git 제외(`.gitignore:13`) |
+
+portable 프로필은 `.sites-runtime/execution-profile.json`이 없을 때 고르는 값이고, 깨끗한 클론과 원격 빌드도 같은 값을 쓴다(`scripts/execution-profile.mjs:8-9`). 이 프로필에서 `npm run build`는 vinext CLI를 부른다(`scripts/run-framework.mjs:18-23`). 그래서 로드맵 1의 CI도 같은 경로로 Sites 빌드를 돌릴 수 있다(추정, GitHub Actions에서는 아직 실행하지 않았다).
+
+이번에 확인하지 않은 것: LiteLLM을 연결한 AI 모드, 사진 판독, 도우미 일괄 저장, 브라우저 화면 동작, `docker compose` 기동(스모크는 `docker run`으로 했다), k3s 배포(`deploy.sh`), D1 마이그레이션, `moai gate` 결과.
+
+## 11. AI 에이전트 작업 규칙
+
+"출처" 칸이 결정·현재 코드·설정에서 온 규칙과 권장안을 가른다. 권장안 규칙은 확정 시점에 사용자 확인을 거쳐 확정한다.
+
+| # | 규칙 | 출처 |
+|---|---|---|
+| 1 | 서버 기능이나 DB 스키마를 바꾸면 두 런타임에 모두 반영한다. `runtime/node/<name>.ts`와 `runtime/sites/<name>.ts`를 같은 내보내기로 맞추고 `runtime/selected/<name>.ts`를 둔다. 스키마는 `db/postgres/schema.ts`와 `db/schema.ts`를 함께 고친다. Sites에서 제공하지 않는 기능은 Sites 쪽에 같은 이름의 대체 동작을 둔다 | 결정(`interview.md:20-21`). 파일 배치는 현재 코드 구조(`structure.md` §3) |
+| 2 | 새 런타임 모듈 이름은 영문 소문자로만 짓는다 | 현재 코드 제약(`vite.config.ts:49`) |
+| 3 | 입력 제한값은 `app/note.ts`와 `app/*-model.ts`에 한 번만 정의하고 화면과 서버가 같이 쓴다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §3.2 |
+| 4 | 모든 쿼리에 `owner` 조건을 건다. 새 데이터 표는 `(owner, id)` 복합 키로 만든다 | `owner` 조건은 결정(`interview.md:31`). 복합 키는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §3.3 |
+| 5 | 사용자가 편집하는 데이터는 revision 규칙을 따른다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §3.4 |
+| 6 | `.env`로 시작하는 파일은 커밋하지 않는다. 문서·로그·커밋 메시지에는 환경 변수 이름만 적고 값은 적지 않는다 | 현재 설정(`.gitignore:30`)과 MoAI 보안 규칙 |
+| 7 | 스테이징은 경로를 지정해서 한다. `git add -A`, `git add .`, `git commit -a`를 쓰지 않는다. 커밋 직전에 현재 브랜치를 다시 확인하고, 첫 커밋 뒤부터는 HEAD도 함께 확인한다. 첫 커밋은 `structure.md` §7의 절차를 따른다 | MoAI 규칙(`.claude/rules/moai/core/agent-common-protocol.md`) |
+| 8 | 마이그레이션은 더하기만 한다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §9 |
+| 9 | AI 결과는 초안으로만 저장하고 자동으로 노트에 넣지 않는다. 큐 도입 뒤에는 웹 요청 경로에서 LiteLLM을 직접 호출하지 않는다 | 결정(`interview.md:18`, `:37`, `:59`) |
+| 10 | 기존 코드를 바꾸기 전에 현재 동작을 고정하는 테스트를 먼저 쓴다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계), §3.10 |
+| 11 | Sites 전용 코드를 쓰지 않는 코드로 보고 지우지 않는다. UI 키트도 지우지 않는다 | Sites 코드는 결정(`interview.md:40`, §3.2). UI 키트는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 1 기반 정리 SPEC 계획 단계), §1 |
+| 12 | 커밋 메시지와 코드 주석은 한국어로 쓴다 | 현재 설정(`.moai/config/sections/language.yaml`의 `git_commit_messages: ko`, `code_comments: ko`) |

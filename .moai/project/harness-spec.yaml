@@ -1,0 +1,28 @@
+# .moai/project/harness-spec.yaml — machine-readable harness generation input
+# Source: .moai/project/interview.md (2026-11-30). Overwritten on every /moai project run.
+
+# --- REQUIRED base fields (interview Stage A)
+domain: "web-app — 학습 노트(문제·빈칸 답, 시험 복습, 강의 필기, 용어사전, AI 학습 도우미)"
+goal: "누구나 가입해 자기 데이터를 따로 쓰는 문제노트를 server-mini2 기반 k3s 미니서버에서 PostgreSQL로 운영하고, AI 작업은 큐에서 처리해 화면이 알아서 갱신되게 하며, ChatGPT Sites와 로컬 개발을 함께 유지한다."
+constraints:
+  - "운영 DB는 PostgreSQL (server-mini2 호스트 PG 18, 앱 전용 계정·DB)"
+  - "웹은 단일 Next.js(Node.js 24) 앱, 화면·API 분리 안 함"
+  - "AI 작업은 PostgreSQL 작업 표 기반 큐 + 별도 워커(웹과 같은 이미지), Redis·큐 서버 미도입"
+  - "k3s 매니페스트·Ingress·Secret은 server-mini2 저장소(kustomize)에서 관리"
+  - "이중 런타임 유지: ChatGPT Sites(Cloudflare Workers + D1) + Node.js(PostgreSQL), 서버·스키마 변경은 양쪽에 반영"
+  - "기준 소스는 GitHub 저장소 하나, CI는 Node 빌드와 Sites 빌드를 모두 확인"
+  - "공개 가입이므로 가입·메일 발송·AI 사용량에 남용 방지 장치 필요"
+scope: "포함: 공개 가입과 로그인(이메일 인증, 비밀번호 찾기, SMTP, 약관·개인정보 안내, 가입 스위치), AI 작업 큐와 앱 안 알림(결과는 등록 초안), 양 도우미 운영, server-mini2 배포(웹·워커), 테스트·CI, lint 오류 0. 제외: AI 결과 자동 등록, 브라우저·푸시 알림, SSE(후속 후보), Redis 큐, Sites 경로 삭제, 화면·API 분리, 모바일 앱."
+
+# --- EXTENDED fields (interview Stage B)
+verification: "Vitest(단위·통합, PostgreSQL 테스트 컨테이너) + Playwright(로그인 이후 핵심 흐름 2~3개) + GitHub Actions(lint → typecheck → test → Node build → Sites build), 새 코드 커버리지 85% 이상"
+external_systems:
+  - "PostgreSQL (운영 호스트 PG 18, 로컬 PG 17)"
+  - "LiteLLM Proxy (OpenAI 호환 Chat Completions, 모델 미정)"
+  - "SMTP 메일 발송 (제공자 미정)"
+  - "Cloudflare D1 (ChatGPT Sites 런타임)"
+  - "GHCR"
+  - "GitHub Actions (self-hosted runner)"
+  - "Cloudflare → 호스트 nginx → k3s Traefik"
+ui_surface: has-ui
+team_sharing: solo
