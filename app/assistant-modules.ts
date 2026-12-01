@@ -87,7 +87,7 @@ export const modules = {
     key: "problems",
     keywords: ["문제", "문항", "기출", "퀴즈", "빈칸", "답"],
     example: "문제와 답 나누기",
-    prompt: "problems: unless the command asks to change the wording, copy each problem sentence as written in the source, without its list number, and keep every () blank. For blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems.",
+    prompt: "problems: unless the command asks to change the wording, copy each problem sentence as written in the source, without its list number, and keep every () blank. For blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems. Copy every answer the source gives into answer or blankAnswers; leave them empty only when the source gives none.",
     output: z.array(z.object({ problem: z.string(), answer: z.string(), blankAnswers: z.array(z.string()) })),
     input: ({ problems }) => problems.map(({ problem, answer, blankAnswers }) => ({ problem, answer, blankAnswers })),
     apply: (raw, { problems }) => {
