@@ -1,0 +1,35 @@
+services:
+  notebook:
+    build: .
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
+      NOTEBOOK_USER: "${NOTEBOOK_USER:-notebook}"
+      NOTEBOOK_PASSWORD: "${NOTEBOOK_PASSWORD:?Set NOTEBOOK_PASSWORD in .env}"
+      LITELLM_BASE_URL: "${LITELLM_BASE_URL:-}"
+      LITELLM_MODEL: "${LITELLM_MODEL:-}"
+      LITELLM_API_KEY: "${LITELLM_API_KEY:-}"
+      LITELLM_VISION_MODEL: "${LITELLM_VISION_MODEL:-}"
+    ports:
+      - "${NOTEBOOK_BIND:-127.0.0.1}:${NOTEBOOK_PORT:-8080}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_DB: notebook
+      POSTGRES_USER: notebook
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notebook -d notebook"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

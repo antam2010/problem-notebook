@@ -1,0 +1,89 @@
+# Dependencies
+/node_modules/
+/.pnp
+.pnp.*
+# Keep authored Yarn tooling if the project adopts Yarn.
+/.yarn/*
+!/.yarn/patches/
+!/.yarn/plugins/
+!/.yarn/releases/
+!/.yarn/versions/
+
+# Generated builds and framework state
+/dist/
+/.next/
+/.vinext/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Test output
+/coverage/
+/.vitest/
+
+# Package-manager logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Local environment and keys
+.env*
+.dev.vars*
+*.pem
+
+# Checkout-local tool state
+/.wrangler/
+/.sites-runtime/
+
+# Workspace scaffolding and publication archives
+/.agents/
+/.codex/
+/outputs/
+/work/
+
+# OS metadata
+.DS_Store
+
+!.env.example
+
+# MoAI-ADK and Claude Code local files (same convention as dongle-disital-card)
+# Claude Code local settings and agent state
+.claude/settings.local.json
+.claude/settings.local.*.json
+.claude/settings.local.json.lock
+.claude/.env.local*
+.claude/local/
+.claude/plans/
+.claude/agent-memory/
+.claude/worktrees/
+.claude/skills/*/.env*
+.claude/skills/*/secrets/
+
+# MoAI credentials (defense-in-depth)
+.moai/**/credentials.yaml
+.moai/**/*.credentials
+
+# MoAI local-only files
+.moai-backups/
+.moai/backups/
+.moai/status_line.sh
+.moai/memory/
+.moai/worktrees/
+.moai/branches/
+
+# MoAI runtime state and caches; hooks also create stray state dirs when run from a subdirectory
+**/.moai/state/
+.moai/cache/
+
+# MoAI runtime logs and local audit reports
+.moai/logs/
+.moai/harness/usage-log.jsonl
+.moai/lessons-inbox.jsonl
+.moai/reports/plan-audit/*.md
+.moai/reports/sync-audit/*.md
+!.moai/reports/plan-audit/.gitkeep
+.moai/reports/session-*.md
+.moai/reports/plan-html/
+.moai/evolution/telemetry/*.jsonl
+!.moai/evolution/telemetry/.gitkeep

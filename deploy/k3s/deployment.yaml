@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: problem-notebook
+  labels:
+    app.kubernetes.io/name: problem-notebook
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 300
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: problem-notebook
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: problem-notebook
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: example.invalid/problem-notebook:unconfigured
+          command: ["node", "scripts/migrate-postgres.mjs"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: DATABASE_URL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: notebook
+          image: example.invalid/problem-notebook:unconfigured
+          command: ["node", "server.js"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: DATABASE_URL
+            - name: NOTEBOOK_USER
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: NOTEBOOK_USER
+                  optional: true
+            - name: NOTEBOOK_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: NOTEBOOK_PASSWORD
+            - name: LITELLM_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: LITELLM_BASE_URL
+                  optional: true
+            - name: LITELLM_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: LITELLM_MODEL
+                  optional: true
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: LITELLM_API_KEY
+                  optional: true
+            - name: LITELLM_VISION_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: LITELLM_VISION_MODEL
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 3000
+          startupProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

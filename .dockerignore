@@ -1,0 +1,52 @@
+# Docker 빌드 컨텍스트에서 뺄 파일이다. 패턴은 컨텍스트 루트 기준이라, 어느 깊이에 있든 빼려면 **/를 붙인다.
+# next build가 타입 검사하는 .openai/, scripts/, Sites 전용 파일(vite.config.ts, worker/, runtime/sites/, drizzle/,
+# cloudflare-env.d.ts)과 테스트 파일, vitest.config.ts는 빼지 않는다. 빼면 이미지 빌드가 깨진다.
+
+# 기존 항목
+.git
+.next
+node_modules
+dist
+.vinext
+.wrangler
+.sites-runtime
+outputs
+.env*
+*.tar.gz
+
+# 로컬 비밀 파일(깊이 무관)
+**/.env*
+**/.dev.vars*
+**/*.pem
+
+# MoAI·Claude Code 도구 파일
+.claude
+.moai
+.mcp.json
+.mcp.json.lock
+.claude.json.bak-*
+.claudeignore
+.worktreeinclude
+.agents
+.codex
+
+# 저장소 관리 파일
+.github
+.git_hooks
+
+# 문서(루트의 *.md만)·배포·예제·원본
+*.md
+deploy
+examples
+vendor
+work
+
+# 생성물과 테스트 산출물
+*.tsbuildinfo
+next-env.d.ts
+coverage
+.vitest
+
+# .gitignore와 맞춘 항목
+.DS_Store
+npm-debug.log*

@@ -1,0 +1,135 @@
+# 문제노트
+
+문제, 빈칸별 답, 시험, 강의 노트와 용어사전을 관리합니다. [요구사항 명세](problem-notebook-spec.md)를 참고하세요.
+
+| 환경 | 명령 또는 설정 | 데이터베이스 |
+| --- | --- | --- |
+| ChatGPT Sites | `npm run dev`, `npm run build` | Cloudflare D1 |
+| 로컬 | `compose.yaml` 또는 `npm run dev:node` | 개발용 PostgreSQL |
+| 미니서버 | `Dockerfile`, `deploy/k3s/` | 운영용 PostgreSQL |
+
+화면과 입력 검증은 `app/`과 `runtime/`에서 공유합니다. API 경로는 같은 주소를 사용합니다. Vite는 Sites용 DB 연결과 인증을 선택하고, Next.js는 Node.js용 구성을 선택합니다. 환경마다 별도의 데이터베이스를 사용합니다.
+
+## ChatGPT Sites 개발
+
+`npm ci`로 의존성을 설치하고 `npm run dev`를 실행합니다. Sites 빌드는 `npm run build`를 사용합니다. D1 스키마는 `db/schema.ts`, 마이그레이션은 `drizzle/`에 있습니다.
+
+## 로컬 개발
+
+```sh
+cp .env.example .env
+# .env의 DB 접속 값과 로그인 비밀번호를 입력합니다.
+docker compose up --build -d
+```
+
+기본 접속 주소는 `http://127.0.0.1:8080`입니다. DB는 이름 있는 볼륨에 저장됩니다. 앱의 기본 실행 명령이 Drizzle 마이그레이션을 적용합니다.
+
+Node.js를 직접 실행할 때는 연결 가능한 개발용 PostgreSQL의 주소를 `DATABASE_URL`에 넣고 `NOTEBOOK_PASSWORD`를 설정합니다. 변수는 셸에 내보낸 뒤 `npm run db:migrate`와 `npm run dev:node`를 실행합니다. PostgreSQL 스키마는 `db/postgres/schema.ts`에 있고, `npm run db:generate:postgres`로 변경분을 생성합니다.
+
+### PostgreSQL 18로 옮기기 (기존 17 볼륨이 있을 때)
+
+`compose.yaml`의 `db`는 `postgres:18-bookworm` 이미지를 쓰고, 이름 있는 볼륨 `postgres_data`를 `/var/lib/postgresql`에 붙입니다. 이전 설정(PostgreSQL 17)은 이 볼륨을 `/var/lib/postgresql/data`에 붙였습니다. 18 이미지는 데이터를 두는 위치가 바뀌어서, 17에서 쓰던 볼륨이 남아 있으면 `db` 컨테이너가 시작하자마자 오류로 끝납니다. 메이저 판이 바뀌면 디스크 저장 형식도 달라지므로 기존 볼륨은 그대로 쓸 수 없습니다. 아래 두 방법 가운데 하나를 고릅니다.
+
+볼륨 이름은 `docker volume ls`로 확인합니다. 저장소 폴더 이름이 `problem-notebook`이면 `problem-notebook_postgres_data`이고, 아래 명령도 이 이름으로 적었습니다.
+
+**데이터를 옮길 때 (덤프·복원)**
+
+```sh
+# 1. 앱과 DB 컨테이너를 멈춥니다. 볼륨은 남습니다.
+docker compose down
+# 2. 기존 볼륨을 17 이미지로 잠시 띄워, 모든 DB와 역할을 저장소 밖 파일로 덤프합니다.
+docker run -d --name pn-pg17-dump -v problem-notebook_postgres_data:/var/lib/postgresql/data postgres:17-bookworm
+until docker exec pn-pg17-dump pg_isready -q -U notebook; do sleep 1; done
+docker exec pn-pg17-dump pg_dumpall -U notebook > ~/notebook-pg17.sql
+docker stop pn-pg17-dump
+docker rm pn-pg17-dump
+# 3. 17 볼륨을 지웁니다. 데이터가 모두 지워지므로 덤프 파일이 제대로 만들어졌는지 먼저 확인합니다.
+docker volume rm problem-notebook_postgres_data
+# 4. 18 이미지로 DB만 새로 띄워 덤프를 넣은 뒤 앱을 띄웁니다.
+docker compose up -d --wait db
+docker compose exec -T db psql -U notebook -d postgres < ~/notebook-pg17.sql
+docker compose up --build -d
+```
+
+4단계의 `psql`은 `role "notebook" already exists`와 `database "notebook" already exists` 오류를 한 번씩 보입니다. 18 이미지가 처음 시작할 때 이미 만든 역할과 DB를 덤프가 다시 만들려고 해서 나는 오류라 무시해도 됩니다. 덤프는 앱보다 먼저 넣습니다. 앱이 먼저 시작하면 빈 DB에 마이그레이션을 적용해 덤프의 테이블과 겹칩니다. 덤프 파일에는 DB 내용과 역할 비밀번호 해시가 들어 있으니, 복원을 확인한 뒤 지웁니다.
+
+**데이터가 필요 없을 때 (볼륨 새로 만들기)**
+
+```sh
+docker compose down -v
+docker compose up --build -d
+```
+
+> **주의**: `docker compose down -v`와 `docker volume rm`은 볼륨을 지웁니다. 볼륨에 저장된 문제, 시험, 강의 노트와 용어가 모두 사라지고 되돌릴 수 없습니다. 지워도 되는 데이터인지 확인한 뒤 실행합니다.
+
+`image: postgres`처럼 태그를 붙이지 않은 이미지는 쓰지 않습니다. 태그를 빼면 그때그때의 최신 메이저 판(지금은 19)을 받으므로, 이미지를 새로 받는 순간 메이저 판이 바뀌어 위의 덤프·복원 없이는 기존 볼륨으로 시작하지 못합니다. 운영 DB와 같은 메이저 판을 쓰도록 `postgres:18-bookworm`처럼 판까지 적어 둡니다.
+
+## 테스트
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `npm test` | DB 없이 실행합니다. `TEST_DATABASE_URL`이 없으면 DB 테스트(`*.db.test.ts`)를 건너뛴다는 경고를 한 번 보이고 나머지 테스트만 돌립니다. |
+| `npm run test:db` | Docker로 일회용 PostgreSQL 18(`postgres:18-bookworm`) 컨테이너를 `127.0.0.1`의 빈 포트에 띄워 DB 테스트까지 모두 돌리고, 끝나면 컨테이너를 지웁니다. 데이터는 컨테이너 안의 임시 저장소(tmpfs)에만 둡니다. Docker가 필요합니다. |
+| `npm run test:db -- --coverage` | 위와 같이 돌리면서 커버리지를 잽니다. `--` 뒤의 인자는 그대로 Vitest에 넘어갑니다. |
+
+직접 준비한 PostgreSQL 18에서 테스트하려면 그 주소를 `TEST_DATABASE_URL`에 넣고 `npm test`를 실행합니다. 테스트는 시작할 때 이 DB에 마이그레이션을 적용하고 테스트 데이터를 씁니다. 셸에 내보낸 `DATABASE_URL`은 테스트가 쓰지 않습니다.
+
+> **주의**: `TEST_DATABASE_URL`에는 내용이 지워지거나 바뀌어도 되는 테스트 전용 DB만 넣습니다. 개발 DB나 운영 DB의 주소를 넣으면 그 DB에 마이그레이션과 테스트 데이터가 들어갑니다.
+
+`CI=true`인 환경에서는 `TEST_DATABASE_URL`이 없으면 테스트가 실패합니다. 커버리지 하한은 DB 테스트까지 모두 돌린 전체 실행을 기준으로 정한 값입니다. 일부 파일만 돌리거나 DB 테스트를 건너뛴 실행에 커버리지를 켜면 하한보다 낮게 나와 실패할 수 있으므로, 로컬에서는 `npm run test:db -- --coverage`로 잽니다.
+
+## 타입 검사와 CI
+
+`npm run typecheck`는 `next typegen`으로 `next-env.d.ts`와 `.next/types/`의 경로 타입을 Next 형식으로 다시 만든 뒤 `tsc --noEmit`을 실행합니다. Sites 빌드(`npm run build`)를 하고 나면 이 생성 파일이 vinext 형식으로 바뀌어 있어 `tsc --noEmit`만 돌리면 TS2305 오류가 날 수 있습니다. Sites 빌드 뒤의 타입 검사는 `npm run typecheck`로 하면 되고, 생성 파일을 손으로 지울 필요는 없습니다. 커밋 전 훅의 `moai gate`가 같은 오류로 커밋을 막으면 `npm run typecheck`를 한 번 실행한 뒤 다시 커밋합니다.
+
+CI(`.github/workflows/ci.yml`)는 `main` push와 pull request마다 `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage`(PostgreSQL 18 서비스 컨테이너) → `npm run build:node` → `npm run build`를 차례로 실행하고, 별도 잡에서 레지스트리에 올리지 않고 Docker 이미지를 빌드만 합니다.
+
+## 양 도우미와 LiteLLM
+
+미니서버 앱 서버가 LiteLLM Proxy의 Chat Completions를 호출합니다. 로컬 개발은 `.env`, k3s는 `problem-notebook` Secret에 값을 넣습니다.
+
+| 설정 | 값 |
+| --- | --- |
+| `LITELLM_BASE_URL` | 앱 컨테이너 또는 Pod에서 접근할 수 있는 LiteLLM 주소. 예시 `http://litellm:4000` |
+| `LITELLM_MODEL` | 문제노트에서 사용할 LiteLLM 모델 별칭 |
+| `LITELLM_API_KEY` | 해당 모델이 허용된 문제노트 전용 키. 키 인증을 사용하는 경우 설정 |
+| `LITELLM_VISION_MODEL` | 사진에서 글자를 알아볼 수 있는 모델 별칭. 선택 사항 |
+
+대화, 사진, 원문과 등록 초안은 앱 DB에 저장합니다. LiteLLM 연결이 없는 환경과 ChatGPT Sites에서는 붙여넣기 원문을 기본 규칙으로 나누는 모드를 제공합니다. 시험과 강의, 문제는 미리 확인한 항목을 한 트랜잭션으로 저장합니다.
+
+## 미니서버 k3s 배포
+
+k3s에서 접근할 수 있는 PostgreSQL과 이미지 레지스트리가 필요합니다. 운영 DB를 가리키는 접속 정보는 네임스페이스의 Kubernetes Secret으로 전달합니다.
+
+### 이미지 빌드와 등록
+
+레지스트리 로그인 후 저장소 루트에서 실행합니다. `REPO`를 사용 중인 레지스트리의 이미지 경로로 지정합니다.
+
+```sh
+REPO=registry.example.com/my-project/problem-notebook
+IMAGE="$REPO:$(git rev-parse HEAD)"
+git archive HEAD | docker build --tag "$IMAGE" -
+docker push "$IMAGE"
+```
+
+### 클러스터 설정과 적용
+
+1. `problem-notebook` 네임스페이스를 만듭니다.
+2. Git에 포함되지 않는 `.env.k3s`에 `DATABASE_URL`과 `NOTEBOOK_PASSWORD`를 설정합니다. `NOTEBOOK_USER`는 선택이며 기본값은 `notebook`입니다. `DATABASE_URL`의 호스트에는 Pod에서 접근 가능한 운영 PostgreSQL 주소를 사용합니다.
+3. 프라이빗 이미지라면 k3s 노드의 레지스트리 인증을 설정하거나 Deployment의 Pod 설정에 네임스페이스 내 `imagePullSecrets`를 지정합니다.
+4. 아래 명령으로 대상 클러스터를 확인하고 적용합니다.
+
+```sh
+kubectl config current-context
+kubectl create namespace problem-notebook
+kubectl -n problem-notebook create secret generic problem-notebook \
+  --from-env-file=.env.k3s --dry-run=client -o yaml | kubectl apply -f -
+
+./deploy/k3s/deploy.sh problem-notebook "$IMAGE" --render
+./deploy/k3s/deploy.sh problem-notebook "$IMAGE"
+kubectl -n problem-notebook port-forward svc/problem-notebook 8080:80
+```
+
+`--render`는 클러스터를 변경하지 않고 YAML을 출력합니다. 실제 적용 시 초기화 컨테이너가 DB 마이그레이션을 완료한 뒤 앱이 시작됩니다. 서비스의 초기 접속은 포트 포워딩으로 할 수 있고, 브라우저의 운영 접속 경로는 사용하는 HTTPS Ingress 또는 프록시에 연결합니다.
+
+장애 시 `kubectl -n problem-notebook logs deployment/problem-notebook -c migrate`로 마이그레이션 로그를 확인합니다. 이전 이미지로 되돌리더라도 DB 스키마 변경은 별도로 관리합니다.
