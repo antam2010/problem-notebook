@@ -466,7 +466,7 @@
 
 ```yaml
 sync_complete_at: 2026-12-01T16:35:13+09:00
-sync_commit_sha: pending-backfill-sync-commit
+sync_commit_sha: eae46b9bbc6335aca721537b902369bfe78d0dd7
 sync_parent_sha: baa27a025714c7455062a41f804dab11ee161f13
 sync_status: audit-ready
 b12_self_test_a: "CHANGELOG.md 없음(grep exit 2) → 중복 0, 새로 만듦"
