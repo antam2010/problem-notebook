@@ -8,7 +8,7 @@ export const strokeLimit = 180;
 export const pointLimit = 360;
 export const documentBytes = 650000;
 
-const id = z.string().uuid();
+const id = z.guid();
 const stroke = z.object({
   color: z.enum(penColors),
   width: z.union([z.literal(3), z.literal(6), z.literal(10)]),

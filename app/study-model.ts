@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const idSchema = z.string().uuid();
+// guid()는 버전 비트를 따지지 않는 8-4-4-4-12 형식 검사다. zod 3의 uuid()와 같은 범위를 유지한다.
+export const idSchema = z.guid();
 export const revisionSchema = z.number().int().positive();
 const title = z.string().trim().min(1).max(120);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
