@@ -178,6 +178,56 @@ describe("generateDraft", () => {
     expect(proposal.exam?.existingId).toBe(expected);
   });
 
+  it("문제 칸: 모델이 정답 자리를 헷갈리면 내용을 잃지 않는 범위에서 바로잡는다", async () => {
+    // 실제 모델이 보낸 모양들이다.
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [
+      { problem: "물의 화학식은 ()이다.", answer: "H2O", blankAnswers: ["H2O"] },
+      { problem: "물의 화학식은 무엇입니까?", answer: "H2O", blankAnswers: ["()"] },
+      { problem: "3.1 운동이 일어난 해는?", answer: "", blankAnswers: ["1919년"] },
+      { problem: "대한민국의 수도는?", answer: "서울", blankAnswers: ["서울"] },
+      { problem: "()는 몸속에서 산소를 나른다.", answer: "적혈구", blankAnswers: [""] },
+      { problem: "우리나라의 수도는 ( ) 이다.", answer: "", blankAnswers: ["서울"] },
+      { problem: "()와 ()는 지구형 행성이다.", answer: "수성, 금성", blankAnswers: ["", ""] },
+      { problem: "1. 지구에서 가장 큰 바다는?", answer: "태평양", blankAnswers: [] },
+      { problem: "광합성은 ( ) 에서 일어난다.", answer: ",", blankAnswers: ["엽록체"] },
+    ] } });
+
+    const { proposal } = await generateDraft(draftWith("문제 정리"), config, send);
+
+    expect(proposal.problems.map(({ problem, answer, blankAnswers }) => [problem, answer, blankAnswers])).toEqual([
+      ["물의 화학식은 ()이다.", "", ["H2O"]],
+      ["물의 화학식은 무엇입니까?", "H2O", []],
+      ["3.1 운동이 일어난 해는?", "1919년", []],
+      ["대한민국의 수도는?", "서울", []],
+      ["()는 몸속에서 산소를 나른다.", "", ["적혈구"]],
+      ["우리나라의 수도는 () 이다.", "", ["서울"]],
+      ["()와 ()는 지구형 행성이다.", "", ["수성", "금성"]],
+      ["지구에서 가장 큰 바다는?", "태평양", []],
+      ["광합성은 () 에서 일어난다.", "", ["엽록체"]],
+    ]);
+  });
+
+  it("문제 칸: 지금 초안에 이미 있는 문장은 번호가 있어도 그대로 두고 기존 연결을 유지한다", async () => {
+    const draft = draftWith("문제 정리", {
+      problems: [{ problem: "1) 첫 문제", answer: "답", blankAnswers: [], selected: true, existingId: noteId }],
+    });
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [{ problem: "1) 첫 문제", answer: "답", blankAnswers: [] }] } });
+
+    const { proposal } = await generateDraft(draft, config, send);
+
+    expect(proposal.problems[0]).toMatchObject({ problem: "1) 첫 문제", existingId: noteId });
+  });
+
+  it.each([
+    { problem: "물의 화학식은 ()이다.", answer: "물", blankAnswers: ["H2O"] },
+    { problem: "대한민국의 수도는?", answer: "서울", blankAnswers: ["부산"] },
+    { problem: "()와 ()는 행성이다.", answer: "수성", blankAnswers: ["", ""] },
+  ])("문제 칸: 어느 칸에 넣을지 알 수 없거나 두 정답이 다르면 거절한다: $problem", async (item) => {
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [item] } });
+
+    await expect(generateDraft(draftWith("문제 정리"), config, send)).rejects.toThrow("빈칸 수와 답 개수를 맞춰 주세요.");
+  });
+
   it("빈칸 수와 답 개수가 맞지 않는 답은 거절한다", async () => {
     const { send } = fakeModel({ reply: "ok", proposal: { problems: [{ problem: "()는 둥글다", answer: "", blankAnswers: [] }] } });
 

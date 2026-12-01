@@ -2,7 +2,7 @@
 // assistant-model.ts가 이 파일을 가져온다. 반대로 가져오면 순환 참조가 생긴다.
 import { z } from "zod";
 import { termFields, termKey } from "./glossary-model";
-import { fieldsSchema, validAnswers } from "./note";
+import { blankCount, fieldsSchema, validAnswers, type Fields } from "./note";
 import { courseFields, examFields, idSchema } from "./study-model";
 
 export const sourceLimit = 24000;
@@ -23,6 +23,28 @@ export type Parts = {
 
 export function problemKey(text: string) {
   return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("ko");
+}
+
+// 모델이 정답 칸을 헷갈린 경우만 바로잡는다. 두 칸의 내용이 달라 하나를 버려야 하면 그대로 두어 뒤의 확인에서 거절한다.
+function settleAnswers(fields: Fields): Fields {
+  const { problem, blankAnswers } = fields;
+  const count = blankCount(problem);
+  // 쉼표만 적힌 answer는 정답이 아니다.
+  const answer = /^[\s,]*$/.test(fields.answer) ? "" : fields.answer;
+  const given = blankAnswers.filter((value) => value && value !== "()").join(", ");
+  if (!count) {
+    // 빈칸이 없는데 blankAnswers를 채운 경우.
+    if (given && answer && answer !== given) return fields;
+    return { problem, answer: answer || given, blankAnswers: [] };
+  }
+  // 빈칸 정답을 answer에만 적은 경우. 빈칸이 여럿이면 쉼표로 나눈 수가 맞을 때만 옮긴다.
+  if (!given && answer) {
+    const parts = count === 1 ? [answer] : answer.split(/\s*,\s*/);
+    if (parts.length === count) return { problem, answer: "", blankAnswers: parts };
+  }
+  // 같은 정답을 두 칸에 모두 적은 경우.
+  if (blankAnswers.length === count && answer === given) return { problem, answer: "", blankAnswers };
+  return { problem, answer, blankAnswers };
 }
 
 function uniqueTerms<T extends { word: string }>(terms: T[]) {
@@ -65,11 +87,15 @@ export const modules = {
     key: "problems",
     keywords: ["문제", "문항", "기출", "퀴즈", "빈칸", "답"],
     example: "문제와 답 나누기",
-    prompt: "problems: for blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems.",
+    prompt: "problems: unless the command asks to change the wording, copy each problem sentence as written in the source, without its list number, and keep every () blank. For blanks use literal () and assign one array item of blankAnswers per blank in order. Unknown answers stay empty. Maximum 30 problems.",
     output: z.array(z.object({ problem: z.string(), answer: z.string(), blankAnswers: z.array(z.string()) })),
     input: ({ problems }) => problems.map(({ problem, answer, blankAnswers }) => ({ problem, answer, blankAnswers })),
     apply: (raw, { problems }) => {
-      const parsed = z.array(fieldsSchema).max(30).parse(raw);
+      const known = new Set(problems.map((entry) => problemKey(entry.problem)));
+      // 지금 초안에 없는 새 문장만 다듬는다. 원문에서 따라온 목록 번호를 떼고, 띄어 쓴 ( )는 앱의 빈칸 표기 ()로 붙인다.
+      const tidy = (text: string) => known.has(problemKey(text)) ? text
+        : text.replace(/^\d+[.)](?!\d)\s*/, "").replace(/\(\s+\)/g, "()") || text;
+      const parsed = z.array(fieldsSchema).max(30).parse(raw).map((item) => settleAnswers({ ...item, problem: tidy(item.problem) }));
       if (!parsed.every(validAnswers)) throw new Error("빈칸 수와 답 개수를 맞춰 주세요.");
       return { problems: parsed.map((problem) => {
         const previous = problems.find((entry) => problemKey(entry.problem) === problemKey(problem.problem));
