@@ -131,9 +131,10 @@ export function selectModules(command: string, source: string, parts: Parts): Mo
 }
 
 // 규칙 모드(모델 없음)의 용어 파서. 원문의 `용어: 뜻` 줄만 읽고, 문제 붙여넣기 표기(문제·답·정답)는 건너뛴다.
+// 점이나 괄호 바로 뒤에 숫자가 오면(3.1 운동) 목록 번호가 아니므로 떼지 않는다.
 export function parseTerms(source: string): Parts["terms"] {
   const found = source.split("\n").flatMap((line) => {
-    const match = /^([^:：]+)[:：](.*)$/.exec(line.trim().replace(/^(?:[-*•]|\d+[.)])\s*/, ""));
+    const match = /^([^:：]+)[:：](.*)$/.exec(line.trim().replace(/^(?:[-*•]|\d+[.)](?!\d))\s*/, ""));
     if (!match || /^(?:문제|답|정답)$/.test(match[1].trim())) return [];
     const term = termDraft.safeParse({ word: match[1], definition: match[2] });
     return term.success ? [term.data] : [];

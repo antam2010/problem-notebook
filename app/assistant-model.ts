@@ -75,7 +75,8 @@ export function previewProposal(source: string, command: string, proposal: Propo
   const lines = source.trim().split(/\n(?=\s*\d+[.)]\s+)/).slice(0, 30);
   const lectureOnly = /강의|필기|메모/.test(command) && !/문제|시험/.test(command);
   const problems = lectureOnly ? [] : lines.flatMap((line) => {
-    const entry = line.trim().replace(/^\d+[.)]\s*/, "");
+    // 점이나 괄호 바로 뒤에 숫자가 오면(3.1 운동) 목록 번호가 아니므로 떼지 않는다.
+    const entry = line.trim().replace(/^\d+[.)](?!\d)\s*/, "");
     const parsed = parseProblemPaste(entry);
     if (parsed) return [{ ...parsed, selected: true }];
     const [problem, ...answerParts] = entry.split(/\s*(?:\/\s*(?:답\s*[:：])?|\n(?:답|정답)\s*[:：])\s*/);

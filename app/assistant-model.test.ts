@@ -54,6 +54,16 @@ describe("previewProposal", () => {
     expect(result.proposal.exam).toBe(exam);
   });
 
+  it.each([
+    ["3.1 운동은 몇 년에 일어났나 / 1919", "3.1 운동은 몇 년에 일어났나"],
+    ["1. 6.25 전쟁이 시작된 해 / 1950", "6.25 전쟁이 시작된 해"],
+    ["1.세포는 생명의 단위다 / 참", "세포는 생명의 단위다"],
+  ])("목록 번호만 떼고 숫자로 시작하는 문제는 그대로 둔다: %s", (source, problem) => {
+    const result = previewProposal(source, "문제 정리", proposalWith());
+
+    expect(result.proposal.problems.map((entry) => entry.problem)).toEqual([problem]);
+  });
+
   it("`문제:`·`답:` 형식 원문은 parseProblemPaste 결과를 그대로 쓴다", () => {
     const result = previewProposal("문제: 수도는 ()\n답: 1. 서울", "문제 정리", proposalWith());
 
