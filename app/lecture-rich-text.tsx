@@ -21,6 +21,16 @@ export function formattedRuns(block: TextBlock, from = 0, to = block.text.length
   }));
 }
 
+// 목록은 한 블록에 줄바꿈으로 담긴다. 줄마다 글자 위치를 알아야 굵게·밑줄을 나눠 보여 줄 수 있다.
+export function listLines(text: string) {
+  let offset = 0;
+  return text.split("\n").map(line => {
+    const from = offset;
+    offset += line.length + 1;
+    return { line, from, to: from + line.length };
+  });
+}
+
 function inline(block: TextBlock, from = 0, to = block.text.length): JSONContent[] {
   return formattedRuns(block, from, to).flatMap(run => run.text.split("\n").flatMap((line, index) => [
     ...(index ? [{ type: "hardBreak", marks: run.marks.map(type => ({ type })) }] : []),
@@ -33,14 +43,8 @@ function toDocument(blocks: Block[]): JSONContent {
     if (block.kind === "drawing") return { type: "drawing", attrs: { strokes: block.strokes } };
     if (block.kind === "heading") return { type: "heading", attrs: { level: 2 }, content: inline(block) };
     if (block.kind === "code") return { type: "codeBlock", content: block.text ? [{ type: "text", text: block.text }] : [] };
-    if (block.kind === "list") {
-      let offset = 0;
-      return { type: "bulletList", content: block.text.split("\n").map(line => {
-        const content = inline(block, offset, offset + line.length);
-        offset += line.length + 1;
-        return { type: "listItem", content: [{ type: "paragraph", content }] };
-      }) };
-    }
+    if (block.kind === "list") return { type: "bulletList", content: listLines(block.text).map(({ from, to }) =>
+      ({ type: "listItem", content: [{ type: "paragraph", content: inline(block, from, to) }] })) };
     return { type: "paragraph", content: inline(block) };
   }) };
 }
@@ -99,7 +103,9 @@ const drawing = Node.create({
   addNodeView: () => ReactNodeViewRenderer(DrawingNode),
 });
 
-export function LectureRichText({ blocks, disabled, onChange }: { blocks: Block[]; disabled: boolean; onChange: (blocks: Block[]) => void }) {
+export function LectureRichText({ blocks, disabled, onChange, onCursor }: {
+  blocks: Block[]; disabled: boolean; onChange: (blocks: Block[]) => void; onCursor: (index: number) => void;
+}) {
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({
@@ -109,6 +115,9 @@ export function LectureRichText({ blocks, disabled, onChange }: { blocks: Block[
     editorProps: { attributes: { "aria-label": "강의 필기", role: "textbox", "aria-multiline": "true" } },
     content: toDocument(blocks),
     onUpdate: ({ editor }) => onChange(fromDocument(editor.getJSON())),
+    // 커서가 있는 문단의 순서. 블록 순서와 문서의 최상위 노드 순서가 같다.
+    onSelectionUpdate: ({ editor }) => onCursor(editor.state.selection.$from.index(0)),
+    onFocus: ({ editor }) => onCursor(editor.state.selection.$from.index(0)),
   });
   useEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   const state = useEditorState({ editor, selector: ({ editor }) => ({

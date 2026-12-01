@@ -7,7 +7,8 @@ import type { Course } from "./study-model";
 
 type Recent = { id: string; title: string; existing: string | null };
 
-export default function MobileStart() {
+// autoOpen: 이어 쓸 것이 없을 때 새 메모로 바로 넘기는 것은 앱을 처음 열 때뿐이다. 앱 안에서 홈으로 돌아올 때는 넘기지 않는다.
+export default function MobileStart({ autoOpen }: { autoOpen: boolean }) {
   const [recent, setRecent] = useState<Recent | null>(null);
   useEffect(() => {
     if (location.hash) return;
@@ -25,11 +26,11 @@ export default function MobileStart() {
       }
       if (!active || location.hash) return;
       if (recent) setRecent(recent);
-      else if (mobile) location.replace("/lecture/new");
+      else if (mobile && autoOpen) location.replace("/lecture/new");
     }
     void start().catch(() => {});
     return () => { active = false; window.removeEventListener("hashchange", leave); };
-  }, []);
+  }, [autoOpen]);
   if (!recent) return null;
   return <section className="mobile-start"><h2>마지막 강의를 이어 쓸까요?</h2>
     <p>{recent.title || "제목 없는 메모"}</p>

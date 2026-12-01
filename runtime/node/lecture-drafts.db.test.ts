@@ -1,12 +1,12 @@
 import { afterAll, expect, it, vi } from "vitest";
-import { closeDatabase, newOwner } from "../../test/db";
+import { closeDatabase, hasDatabase, newOwner } from "../../test/db";
 import { handlers } from "./lecture-drafts";
 
 const auth = vi.hoisted(() => ({ userId: "" }));
 vi.mock("./auth", () => ({ getNotebookUser: async () => auth }));
 afterAll(closeDatabase);
 
-it("기기 간 같은 초안 복원, 동시 수정 충돌, 변경 이력 보관 및 계정 분리", async () => {
+it.skipIf(!hasDatabase)("기기 간 같은 초안 복원, 동시 수정 충돌, 변경 이력 보관 및 계정 분리", async () => {
   const id = crypto.randomUUID();
   const url = "http://localhost/api/lecture-drafts?id=" + id;
   auth.userId = newOwner("lecture");

@@ -41,6 +41,8 @@ export default function Notebook() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [mobileWriting, setMobileWriting] = useState(false);
   const [view, setView] = useState<View>("notes");
+  // 앱 안에서 화면을 옮긴 뒤에는 모바일 첫 화면이 새 메모로 넘기지 않는다.
+  const [movedInApp, setMovedInApp] = useState(false);
   const [study, setStudy] = useState<Study>(emptyStudy);
   const [studyLoading, setStudyLoading] = useState(true);
   const [studyError, setStudyError] = useState("");
@@ -106,6 +108,7 @@ export default function Notebook() {
   function goHome(event: React.MouseEvent<HTMLAnchorElement>) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    setMovedInApp(true);
     setView("notes");
     setFilter("all");
     setQuery("");
@@ -152,8 +155,12 @@ export default function Notebook() {
       setView(pages.find((page) => page.id === location)?.id ?? "notes");
     }
     syncView();
-    window.addEventListener("hashchange", syncView);
-    window.addEventListener("popstate", syncView);
+    function moveView() {
+      setMovedInApp(true);
+      syncView();
+    }
+    window.addEventListener("hashchange", moveView);
+    window.addEventListener("popstate", moveView);
     const refreshAfterAssistant = () => { void refresh(); void refreshStudy(); };
     window.addEventListener("assistant-committed", refreshAfterAssistant);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 해시로 화면을 맞추고 문제·학습 목록을 처음 불러온다. setState는 await 뒤에만 있다
@@ -170,8 +177,8 @@ export default function Notebook() {
     return () => {
       requestVersion.current++;
       studyVersion.current++;
-      window.removeEventListener("hashchange", syncView);
-      window.removeEventListener("popstate", syncView);
+      window.removeEventListener("hashchange", moveView);
+      window.removeEventListener("popstate", moveView);
       window.removeEventListener("assistant-committed", refreshAfterAssistant);
       window.removeEventListener("focus", onVisibilityChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -193,6 +200,7 @@ export default function Notebook() {
   function navigate(next: View) {
     if (view === next) return;
     window.history.pushState(null, "", "#" + next);
+    setMovedInApp(true);
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -437,7 +445,7 @@ export default function Notebook() {
           {menu("mobile-menu")}
         </header>
         <div className="workspace">
-          {view === "notes" && !mobileWriting && <MobileStart />}
+          {view === "notes" && !mobileWriting && <MobileStart autoOpen={!movedInApp} />}
           <section className="intro" aria-labelledby="page-title">
             <div>
               <h1 id="page-title">{currentPage.title}</h1>

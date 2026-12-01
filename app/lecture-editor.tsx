@@ -6,8 +6,8 @@ import { apiRequest, RequestError } from "./api-client";
 import InputTools from "./input-tools";
 import { LinkedTerms } from "./glossary";
 import { Drawing } from "./lecture-drawing";
-import { blockLimit, blocksSchema, blockTextLimit, documentBytes, type Block } from "./lecture-model";
-import { formattedRuns, LectureRichText } from "./lecture-rich-text";
+import { blockLimit, blocksSchema, blockTextLimit, documentBytes, draftBlocks, type Block } from "./lecture-model";
+import { formattedRuns, LectureRichText, listLines } from "./lecture-rich-text";
 import type { Course, CourseFields } from "./study-model";
 
 type Lecture = Course & { blocks: Block[] };
@@ -15,19 +15,33 @@ type Draft = CourseFields & { blocks: Block[] };
 type StoredDraft = { id: string; revision: number | null; draftVersion?: number; draft: Draft };
 const empty: Draft = { title: "", description: "", blocks: [] };
 
-function readDraft(key: string): StoredDraft | null {
+// 브라우저에 남긴 초안은 한도를 넘어도 읽는다. 버리면 쓴 글이 사라진다. 한도는 저장할 때 확인한다.
+function readDraft(read: () => string | null): StoredDraft | null {
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? "null");
+    const stored = JSON.parse(read() ?? "null");
     if (!stored || typeof stored.id !== "string" || typeof stored.draft?.title !== "string" ||
-        typeof stored.draft?.description !== "string" || !blocksSchema.safeParse(stored.draft.blocks).success) return null;
+        typeof stored.draft?.description !== "string" || !draftBlocks.safeParse(stored.draft.blocks).success) return null;
     return stored;
   } catch {
     return null;
   }
 }
 
-function FormattedBlock({ block }: { block: Exclude<Block, { kind: "drawing" }> }) {
-  return formattedRuns(block).map(({ text, marks }, index) => {
+// 블록 id는 고칠 때마다 새로 생겨서 빼고 비교한다.
+const comparable = ({ title, description, blocks }: Draft) =>
+  JSON.stringify([title, description, blocks.map((block) => ({ ...block, id: undefined }))]);
+const sameDraft = (a: Draft, b: Draft) => comparable(a) === comparable(b);
+
+function limitMessage(blocks: Block[]) {
+  if (!blocksSchema.safeParse(blocks).success) return "필기 분량이 한도를 넘었어요. 일부를 다른 노트로 옮겨 주세요.";
+  if (new TextEncoder().encode(JSON.stringify(blocks)).length > documentBytes) {
+    return "강의 노트 용량이 가득 찼어요. 일부를 다른 강의 노트에 옮겨 주세요.";
+  }
+  return "";
+}
+
+function FormattedBlock({ block, from, to }: { block: Exclude<Block, { kind: "drawing" }>; from?: number; to?: number }) {
+  return formattedRuns(block, from, to).map(({ text, marks }, index) => {
     const content = <LinkedTerms text={text} />;
     return <span key={index} style={{ fontWeight: marks.includes("bold") ? 700 : undefined,
       textDecoration: marks.includes("underline") ? "underline" : undefined }}>{content}</span>;
@@ -48,7 +62,8 @@ function LectureContent({ draft }: { draft: Draft }) {
         if (!block.text.trim()) return null;
         if (block.kind === "heading") return <h2 key={block.id} id={"heading-" + block.id} className="formatted-text"><FormattedBlock block={block} /></h2>;
         if (block.kind === "code") return <pre key={block.id}><code>{block.text}</code></pre>;
-        if (block.kind === "list") return <ul key={block.id}>{block.text.split("\n").filter((line) => line.trim()).map((line, index) => <li key={index}><LinkedTerms text={line} /></li>)}</ul>;
+        if (block.kind === "list") return <ul key={block.id}>{listLines(block.text).filter(({ line }) => line.trim())
+          .map(({ from, to }) => <li key={from}><FormattedBlock block={block} from={from} to={to} /></li>)}</ul>;
         return <p key={block.id} className="formatted-text"><FormattedBlock block={block} /></p>;
       })}
       {!draft.blocks.length && !draft.description && <div className="empty"><BookOpen className="muted-icon" size={24} /><strong>아직 필기한 내용이 없어요</strong><p>편집에서 본문이나 그림을 추가해 보세요.</p></div>}
@@ -67,7 +82,13 @@ export default function LectureEditor({ id }: { id: string }) {
   const [draft, setDraft] = useState<Draft>(empty);
   const [original, setOriginal] = useState<Draft>(empty);
   const [revision, setRevision] = useState<number | null>(null);
+  // 이 기기에만 있는, 서버와 다른 초안. 고르기 전에는 편집도 자동 저장도 하지 않아 덮어쓰지 않는다.
+  const [conflict, setConflict] = useState<StoredDraft | null>(null);
+  // 예전 편집기가 계정 구분 없이 이 탭에 남긴 초안.
   const [availableDraft, setAvailableDraft] = useState<StoredDraft | null>(null);
+  // 이 화면에서 고쳤거나 이어 쓰는 중이라 아직 강의에 저장하지 않은 상태.
+  const [edited, setEdited] = useState(false);
+  const [cursor, setCursor] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState("read");
   const [loadingError, setLoadingError] = useState("");
@@ -80,8 +101,10 @@ export default function LectureEditor({ id }: { id: string }) {
   const courseId = useRef(id);
   const savingRef = useRef(false);
   const attempt = useRef(0);
-  const shouldSaveDraft = ready && draft !== original;
+  const shouldSaveDraft = ready && edited && !conflict;
   const restoreOnRefresh = useRef<(() => void) | null>(null);
+  const unsynced = useRef<() => boolean>(() => false);
+  const legacyKey = "problem-notebook:lecture:" + id;
 
   async function load() {
     const myAttempt = ++attempt.current;
@@ -101,23 +124,22 @@ export default function LectureEditor({ id }: { id: string }) {
         versions: typeof versions }>(`lecture-drafts?id=${courseId.current}`);
       if (myAttempt !== attempt.current) return;
       storage.current = "problem-notebook:lecture:" + cloud.owner + ":" + courseId.current;
-      const local = readDraft(storage.current);
-      const previous = readDraft("problem-notebook:lecture:" + id);
+      const local = readDraft(() => localStorage.getItem(storage.current));
       const remote = cloud.revision === serverRevision ? cloud.draft : null;
       const base = remote ?? server;
-      synced.current = base;
+      // 마지막 동기화 뒤에 이 기기에서만 더 쓴 초안은 그대로 이어 쓴다.
+      const resumed = local && local.revision === serverRevision && local.draftVersion === cloud.version ? local : null;
+      const other = local && !resumed && !sameDraft(local.draft, base) ? local : null;
+      synced.current = resumed && sameDraft(resumed.draft, base) ? resumed.draft : base;
       cloudVersion.current = cloud.version;
       setOriginal(server);
       setVersions(cloud.versions);
       setRevision(serverRevision);
-      if (local && local.revision === serverRevision && local.draftVersion === cloud.version) {
-        setDraft(local.draft);
-        setMode("edit");
-      } else {
-        setDraft(base);
-        setAvailableDraft(local ?? previous);
-        setMode(isNew || window.location.hash === "#edit" ? "edit" : "read");
-      }
+      setDraft(resumed?.draft ?? base);
+      setEdited(Boolean(resumed));
+      setConflict(other);
+      setAvailableDraft(other ? null : readDraft(() => sessionStorage.getItem(legacyKey)));
+      setMode(resumed || isNew || window.location.hash === "#edit" ? "edit" : "read");
       setReady(true);
     } catch (error) {
       if (myAttempt === attempt.current) setLoadingError(error instanceof Error ? error.message : "강의를 불러오지 못했어요.");
@@ -144,6 +166,7 @@ export default function LectureEditor({ id }: { id: string }) {
       }
     };
     restoreOnRefresh.current = store;
+    unsynced.current = () => synced.current !== draft;
   }, [draft, shouldSaveDraft, revision]);
 
   useEffect(() => {
@@ -151,6 +174,8 @@ export default function LectureEditor({ id }: { id: string }) {
     const warnOnExit = (event: BeforeUnloadEvent) => {
       if (!restoreOnRefresh.current) return;
       keepDraft();
+      // 서버에 동기화한 초안은 다시 열면 이어 쓸 수 있어서 경고하지 않는다.
+      if (!unsynced.current()) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -164,6 +189,7 @@ export default function LectureEditor({ id }: { id: string }) {
 
   function editDraft(next: Draft) {
     setDraft(next);
+    setEdited(true);
     setSaved(false);
     setDraftSaved(false);
     setSyncMessage("");
@@ -176,9 +202,11 @@ export default function LectureEditor({ id }: { id: string }) {
   useEffect(() => {
     tick.current = () => {
       restoreOnRefresh.current?.();
-      if (!ready || mode === "read" || !blocksSchema.safeParse(draft.blocks).success ||
-        new TextEncoder().encode(JSON.stringify(draft.blocks)).length > documentBytes) return;
       if (!shouldSaveDraft || syncing.current || savingRef.current || blocked.current || synced.current === draft) return;
+      if (limitMessage(draft.blocks)) {
+        setSyncMessage("분량이 한도를 넘어 이 기기에만 저장해요. 일부를 다른 노트로 옮겨 주세요.");
+        return;
+      }
       syncing.current = true;
       void syncDraft(draft).catch(reportSyncError).finally(() => { syncing.current = false; });
     };
@@ -198,7 +226,7 @@ export default function LectureEditor({ id }: { id: string }) {
   function reportSyncError(error: unknown) {
     if (error instanceof RequestError && error.status === 409) {
       blocked.current = true;
-      setSyncMessage("다른 기기의 수정본이 있어요. 새로고침 후 이어 쓸 초안을 선택하세요.");
+      setSyncMessage("다른 기기의 수정본이 있어요. 새로고침하면 이어 쓸 초안을 고를 수 있어요.");
     } else setSyncMessage("동기화 대기 중 · 연결되면 다시 시도해요.");
   }
 
@@ -217,7 +245,7 @@ export default function LectureEditor({ id }: { id: string }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (savingRef.current || !ready) return;
+    if (savingRef.current || !ready || conflict) return;
     if (syncing.current || blocked.current) {
       setFormError(blocked.current ? "새로고침 후 이어 쓸 초안을 선택하세요." : "동기화가 끝난 뒤 저장해 주세요.");
       return;
@@ -227,12 +255,9 @@ export default function LectureEditor({ id }: { id: string }) {
       setMode("edit");
       return;
     }
-    if (!blocksSchema.safeParse(draft.blocks).success) {
-      setFormError("필기 분량이 한도를 넘었어요. 일부를 다른 노트로 옮겨 주세요.");
-      return;
-    }
-    if (new TextEncoder().encode(JSON.stringify(draft.blocks)).length > documentBytes) {
-      setFormError("강의 노트 용량이 가득 찼어요. 일부를 다른 강의 노트에 옮겨 주세요.");
+    const limit = limitMessage(draft.blocks);
+    if (limit) {
+      setFormError(limit);
       return;
     }
     savingRef.current = true;
@@ -247,8 +272,9 @@ export default function LectureEditor({ id }: { id: string }) {
       });
       const stored = { ...draft, title: record.title, description: record.description };
       restoreOnRefresh.current = null;
-      try { localStorage.removeItem(storage.current); sessionStorage.removeItem(storage.current); } catch { /* Optional browser draft. */ }
+      try { localStorage.removeItem(storage.current); } catch { /* Optional browser draft. */ }
       setDraft(stored);
+      setEdited(false);
       setOriginal(stored);
       setRevision(record.revision);
       setAvailableDraft(null);
@@ -267,6 +293,10 @@ export default function LectureEditor({ id }: { id: string }) {
     }
   }
 
+  // 읽기 화면은 저장한 강의를 보여 준다. 저장하지 않은 초안은 편집과 미리보기에서만 보인다.
+  const shown = mode === "read" && !isNew ? original : draft;
+  const current = cursor === null ? undefined : draft.blocks[cursor];
+
   return <main className={"lecture-page" + (mode === "edit" ? " lecture-page-edit" : "")}>
     <form onSubmit={save} noValidate>
       <header className="lecture-header">
@@ -275,10 +305,10 @@ export default function LectureEditor({ id }: { id: string }) {
           <a className="lecture-back" href="/#courses"><BookOpen size={19} />강의 목록</a>
           {ready && <div className="lecture-actions">
             {saved && <span className="saved-indicator" role="status"><Check size={15} /> 저장됨</span>}
-            {mode === "read" ? <button type="button" className="primary" onClick={() => setMode("edit")}><Pencil size={17} /> 편집</button>
+            {mode === "read" ? <button type="button" className="primary" disabled={!!conflict} onClick={() => setMode("edit")}><Pencil size={17} /> 편집</button>
               : <>
                 <button className="secondary" type="button" disabled={saving} onClick={() => setMode(mode === "preview" ? "edit" : "preview")}>{mode === "preview" ? "편집으로" : "미리보기"}</button>
-                <button className="primary" type="submit" disabled={saving}><Check size={17} />{saving ? "저장 중…" : "저장"}</button>
+                <button className="primary" type="submit" disabled={saving || !!conflict}><Check size={17} />{saving ? "저장 중…" : "저장"}</button>
               </>}
           </div>}
         </div>
@@ -287,28 +317,55 @@ export default function LectureEditor({ id }: { id: string }) {
         {!ready ? <div className="empty" role="status">
           {loadingError ? <><p>{loadingError}</p><button className="secondary" type="button" onClick={() => void load()}>다시 불러오기</button></> : "강의를 불러오는 중입니다."}
         </div> : <>
+          {conflict && <div className="draft-banner" role="alert">
+            <p>이 기기에 서버와 다른 초안이 있어요. 이어 쓸 내용을 골라 주세요. 고르기 전에는 덮어쓰지 않아요.</p>
+            <button className="primary" type="button" onClick={() => {
+              setConflict(null);
+              editDraft(conflict.draft);
+              setEditorVersion(version => version + 1);
+              setMode("edit");
+            }}>이 기기의 초안 이어 쓰기</button>
+            <button className="secondary" type="button" onClick={() => {
+              if (!window.confirm("이 기기의 초안을 지우고 서버의 내용을 쓸까요?")) return;
+              try { localStorage.removeItem(storage.current); } catch { /* Optional browser draft. */ }
+              setConflict(null);
+            }}>서버의 내용 쓰기</button>
+          </div>}
           {availableDraft && <div className="draft-banner">
-            <p>다른 화면에서 저장한 최신 내용과 이 탭의 임시 초안이 있어요.</p>
+            <p>이 탭에 전에 쓰던 임시 초안이 있어요.</p>
             <button className="secondary" type="button" onClick={() => {
               editDraft(availableDraft.draft);
               setAvailableDraft(null);
+              try { sessionStorage.removeItem(legacyKey); } catch { /* Optional browser draft. */ }
               setEditorVersion(version => version + 1);
               setMode("edit");
             }}>임시 초안 불러오기</button>
           </div>}
+          {mode === "read" && !conflict && !sameDraft(draft, original) && <div className="draft-banner" role="status">
+            <p>저장하지 않은 초안이 있어요. ‘편집’을 누르면 이어 쓸 수 있어요.</p>
+          </div>}
           {formError && <p className="form-error lecture-error" role="alert">{formError}</p>}
-          {mode === "edit" ? <fieldset className="lecture-editor-fields" disabled={saving}>
+          {mode === "edit" ? <fieldset className="lecture-editor-fields" disabled={saving || !!conflict}>
             <label className="lecture-title-label">강의 제목<input className="lecture-title-input" maxLength={120} required placeholder="강의 제목" value={draft.title} onChange={(event) => editDraft({ ...draft, title: event.target.value })} /></label>
             <label className="lecture-summary-label">강의 소개 <small>선택</small><textarea rows={2} maxLength={2000} placeholder="강의 목록에서 볼 짧은 메모" value={draft.description} onChange={(event) => editDraft({ ...draft, description: event.target.value })} /></label>
             {draftSaved && shouldSaveDraft && <span className="lecture-draft-status" role="status">{syncMessage || "이 기기에 임시저장됨"}</span>}
             <details className="lecture-capture">
               <summary>힌트 · 붙여넣기 및 AI 도구</summary>
-              <p>필기는 본문에 바로 붙여넣을 수 있어요. 손그림은 필요한 줄에서 추가하세요.</p>
+              <p>필기는 본문에 바로 붙여넣을 수 있어요. 손그림은 필요한 줄에서 추가하세요. 다듬을 문단에 커서를 두면 그 문단만 고칠 수 있어요.</p>
               <InputTools destination="강의 필기" limit={blockTextLimit} onApply={(text) => {
                 if (draft.blocks.length >= blockLimit) return "필기 분량이 한도를 넘었어요.";
                 editDraft({ ...draft, blocks: [...draft.blocks, { id: crypto.randomUUID(), kind: "text", text }] });
                 setEditorVersion(version => version + 1);
               }} />
+              {current && current.kind !== "drawing" && current.kind !== "code" && current.text.trim() &&
+                <InputTools key={cursor} polishOnly destination="커서가 있는 문단" current={current.text} limit={blockTextLimit} onApply={(text, replace) => {
+                  const next = replace ? text : current.text + "\n\n" + text;
+                  if (next.length > blockTextLimit) return "문단이 너무 길어요. 새 문단에 나누어 추가해 주세요.";
+                  // 글을 바꾸면 굵게·밑줄 위치가 맞지 않아 지운다.
+                  const changed = { ...current, text: next, ...(replace && { marks: undefined }) };
+                  editDraft({ ...draft, blocks: draft.blocks.map((block, index) => index === cursor ? changed : block) });
+                  setEditorVersion(version => version + 1);
+                }} />}
             </details>
             {versions.length > 0 && <details className="lecture-versions">
               <summary>복원 기록</summary>
@@ -318,10 +375,11 @@ export default function LectureEditor({ id }: { id: string }) {
                 setEditorVersion(version => version + 1);
               }}>{new Date(time).toLocaleString("ko-KR")} 복원</button>)}
             </details>}
-            <LectureRichText key={editorVersion} blocks={draft.blocks} disabled={saving} onChange={blocks => editDraft({ ...draft, blocks })} />
+            <LectureRichText key={editorVersion} blocks={draft.blocks} disabled={saving || !!conflict}
+              onChange={blocks => editDraft({ ...draft, blocks })} onCursor={setCursor} />
           </fieldset> : <>
-            <h1 className="lecture-title"><LinkedTerms text={draft.title || "제목 없는 강의"} /></h1>
-            <LectureContent draft={draft} />
+            <h1 className="lecture-title"><LinkedTerms text={shown.title || "제목 없는 강의"} /></h1>
+            <LectureContent draft={shown} />
           </>}
         </>}
       </div>
