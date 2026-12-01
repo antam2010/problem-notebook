@@ -1,15 +1,13 @@
 "use client";
 
-import {
-  BookOpen, Check, ChevronDown, ChevronUp, Code2, Heading, List, Pencil, Plus, Trash2,
-  Type,
-} from "lucide-react";
+import { BookOpen, Check, Pencil } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest, RequestError } from "./api-client";
 import InputTools from "./input-tools";
 import { LinkedTerms } from "./glossary";
 import { Drawing } from "./lecture-drawing";
-import { blockLimit, blocksSchema, blockTextLimit, documentBytes, type Block, type BlockKind } from "./lecture-model";
+import { blockLimit, blocksSchema, blockTextLimit, documentBytes, type Block } from "./lecture-model";
+import { formattedRuns, LectureRichText } from "./lecture-rich-text";
 import type { Course, CourseFields } from "./study-model";
 
 type Lecture = Course & { blocks: Block[] };
@@ -17,23 +15,23 @@ type Draft = CourseFields & { blocks: Block[] };
 type StoredDraft = { id: string; revision: number | null; draft: Draft };
 const empty: Draft = { title: "", description: "", blocks: [] };
 
-const tools = [
-  { kind: "text", label: "본문", icon: Type },
-  { kind: "heading", label: "소제목", icon: Heading },
-  { kind: "list", label: "목록", icon: List },
-  { kind: "code", label: "코드", icon: Code2 },
-  { kind: "drawing", label: "그림", icon: Pencil },
-] as const;
-
 function readDraft(key: string): StoredDraft | null {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    const stored = JSON.parse(localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? "null");
     if (!stored || typeof stored.id !== "string" || typeof stored.draft?.title !== "string" ||
         typeof stored.draft?.description !== "string" || !blocksSchema.safeParse(stored.draft.blocks).success) return null;
     return stored;
   } catch {
     return null;
   }
+}
+
+function FormattedBlock({ block }: { block: Exclude<Block, { kind: "drawing" }> }) {
+  return formattedRuns(block).map(({ text, marks }, index) => {
+    const content = <LinkedTerms text={text} />;
+    return <span key={index} style={{ fontWeight: marks.includes("bold") ? 700 : undefined,
+      textDecoration: marks.includes("underline") ? "underline" : undefined }}>{content}</span>;
+  });
 }
 
 function LectureContent({ draft }: { draft: Draft }) {
@@ -48,10 +46,10 @@ function LectureContent({ draft }: { draft: Draft }) {
       {draft.blocks.map((block) => {
         if (block.kind === "drawing") return <Drawing key={block.id} strokes={block.strokes} />;
         if (!block.text.trim()) return null;
-        if (block.kind === "heading") return <h2 key={block.id} id={"heading-" + block.id} className="formatted-text"><LinkedTerms text={block.text} /></h2>;
+        if (block.kind === "heading") return <h2 key={block.id} id={"heading-" + block.id} className="formatted-text"><FormattedBlock block={block} /></h2>;
         if (block.kind === "code") return <pre key={block.id}><code>{block.text}</code></pre>;
         if (block.kind === "list") return <ul key={block.id}>{block.text.split("\n").filter((line) => line.trim()).map((line, index) => <li key={index}><LinkedTerms text={line} /></li>)}</ul>;
-        return <p key={block.id} className="formatted-text"><LinkedTerms text={block.text} /></p>;
+        return <p key={block.id} className="formatted-text"><FormattedBlock block={block} /></p>;
       })}
       {!draft.blocks.length && !draft.description && <div className="empty"><BookOpen className="muted-icon" size={24} /><strong>아직 필기한 내용이 없어요</strong><p>편집에서 본문이나 그림을 추가해 보세요.</p></div>}
     </div>
@@ -71,7 +69,12 @@ export default function LectureEditor({ id }: { id: string }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [focusId, setFocusId] = useState("");
+  const [draftSaved, setDraftSaved] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
+  const [versions, setVersions] = useState<{ time: number; draft: Draft }[]>([]);
+  const historyKey = () => "problem-notebook:lecture-versions:" + courseId.current;
+  const lastCheckpoint = useRef(0);
+  const checkpointDraft = useRef<Draft>(empty);
   const courseId = useRef(id);
   const savingRef = useRef(false);
   const attempt = useRef(0);
@@ -89,6 +92,13 @@ export default function LectureEditor({ id }: { id: string }) {
       const local = readDraft(storageKey);
       courseId.current = record?.id || local?.id || crypto.randomUUID();
       setOriginal(server);
+      checkpointDraft.current = server;
+      try {
+        const history = JSON.parse(localStorage.getItem(historyKey()) ?? "[]") as typeof versions;
+        setVersions(history);
+        lastCheckpoint.current = history[0]?.time ?? 0;
+        if (history[0]) checkpointDraft.current = history[0].draft;
+      } catch { /* Browser storage may be unavailable. */ }
       setRevision(serverRevision);
       if (local && local.revision === serverRevision) {
         setDraft(local.draft);
@@ -117,14 +127,13 @@ export default function LectureEditor({ id }: { id: string }) {
     }
     const store = () => {
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ id: courseId.current, revision, draft }));
+        localStorage.setItem(storageKey, JSON.stringify({ id: courseId.current, revision, draft }));
+        setDraftSaved(true);
       } catch {
         // The editor can still save to the server when browser storage is unavailable.
       }
     };
     restoreOnRefresh.current = store;
-    const timeout = window.setTimeout(store, 350);
-    return () => { window.clearTimeout(timeout); };
   }, [draft, shouldSaveDraft, revision, storageKey]);
 
   useEffect(() => {
@@ -143,42 +152,44 @@ export default function LectureEditor({ id }: { id: string }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!focusId) return;
-    const block = document.getElementById("block-" + focusId);
-    block?.scrollIntoView({ block: "nearest" });
-    block?.querySelector("textarea")?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 새 블록 포커스 요청을 렌더 뒤 한 번 처리하고 지운다
-    setFocusId("");
-  }, [focusId]);
-
   function editDraft(next: Draft) {
     setDraft(next);
     setSaved(false);
+    setDraftSaved(false);
+    if (id !== "new") {
+      try { localStorage.setItem("problem-notebook:last-lecture", id); } catch { /* Optional shortcut. */ }
+    }
   }
 
-  function add(kind: BlockKind, after?: string, text = "") {
-    if (draft.blocks.length >= blockLimit) return;
-    const id = crypto.randomUUID();
-    const block: Block = kind === "drawing" ? { id, kind, strokes: [] } : { id, kind, text };
-    const next = [...draft.blocks];
-    const index = after ? next.findIndex((item) => item.id === after) + 1 : next.length;
-    next.splice(index, 0, block);
-    editDraft({ ...draft, blocks: next });
-    setFocusId(id);
-  }
-
-  function update(block: Block) {
-    editDraft({ ...draft, blocks: draft.blocks.map((item) => item.id === block.id ? block : item) });
-  }
-
-  function move(index: number, direction: number) {
-    const next = [...draft.blocks];
-    const target = index + direction;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    editDraft({ ...draft, blocks: next });
-  }
+  const tick = useRef<() => void>(() => {});
+  useEffect(() => {
+    tick.current = () => {
+      restoreOnRefresh.current?.();
+      if (!ready || mode === "read" || !blocksSchema.safeParse(draft.blocks).success ||
+        new TextEncoder().encode(JSON.stringify(draft.blocks)).length > documentBytes) return;
+      const now = Date.now();
+      if (now - lastCheckpoint.current < 300_000 ||
+        JSON.stringify(draft) === JSON.stringify(checkpointDraft.current)) return;
+      const next = [{ time: now, draft }, ...versions].slice(0, 5);
+      try {
+        localStorage.setItem(historyKey(), JSON.stringify(next));
+        lastCheckpoint.current = now;
+        checkpointDraft.current = draft;
+        setVersions(next);
+      } catch { /* Explicit server save is still available. */ }
+    };
+  });
+  useEffect(() => {
+    const timer = window.setInterval(() => tick.current(), 10_000);
+    const storeWhenHidden = () => {
+      if (document.visibilityState === "hidden") restoreOnRefresh.current?.();
+    };
+    document.addEventListener("visibilitychange", storeWhenHidden);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", storeWhenHidden);
+    };
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -186,6 +197,10 @@ export default function LectureEditor({ id }: { id: string }) {
     if (!draft.title.trim()) {
       setFormError("강의 제목을 입력해 주세요.");
       setMode("edit");
+      return;
+    }
+    if (!blocksSchema.safeParse(draft.blocks).success) {
+      setFormError("필기 분량이 한도를 넘었어요. 일부를 다른 노트로 옮겨 주세요.");
       return;
     }
     if (new TextEncoder().encode(JSON.stringify(draft.blocks)).length > documentBytes) {
@@ -203,13 +218,16 @@ export default function LectureEditor({ id }: { id: string }) {
       });
       const stored = { ...draft, title: record.title, description: record.description };
       restoreOnRefresh.current = null;
-      try { sessionStorage.removeItem(storageKey); } catch { /* Optional browser draft. */ }
+      try { localStorage.removeItem(storageKey); sessionStorage.removeItem(storageKey); } catch { /* Optional browser draft. */ }
       setDraft(stored);
       setOriginal(stored);
       setRevision(record.revision);
       setAvailableDraft(null);
       setSaved(true);
-      if (isCreating) window.location.replace("/lecture/" + record.id);
+      if (isCreating) {
+        try { localStorage.setItem("problem-notebook:last-lecture", record.id); } catch { /* Optional shortcut. */ }
+        window.location.replace("/lecture/" + record.id + "#edit");
+      }
     } catch (error) {
       setFormError(error instanceof RequestError && error.status === 409
         ? "다른 화면에서 강의가 수정됐어요. 새로고침한 뒤 최신 내용과 임시 초안을 확인해 주세요."
@@ -220,14 +238,7 @@ export default function LectureEditor({ id }: { id: string }) {
     }
   }
 
-  function addTools(after?: string) {
-    return <div className="block-tools" role="group" aria-label="필기 블록 추가">
-      {tools.map(({ kind, label, icon: Icon }) => <button type="button" className="secondary" key={kind}
-        disabled={draft.blocks.length >= blockLimit} onClick={() => add(kind, after)}><Icon size={17} />{label}</button>)}
-    </div>;
-  }
-
-  return <main className="lecture-page">
+  return <main className={"lecture-page" + (mode === "edit" ? " lecture-page-edit" : "")}>
     <form onSubmit={save} noValidate>
       <header className="lecture-header">
         <div className="lecture-bar">
@@ -250,8 +261,9 @@ export default function LectureEditor({ id }: { id: string }) {
           {availableDraft && <div className="draft-banner">
             <p>다른 화면에서 저장한 최신 내용과 이 탭의 임시 초안이 있어요.</p>
             <button className="secondary" type="button" onClick={() => {
-              setDraft(availableDraft.draft);
+              editDraft(availableDraft.draft);
               setAvailableDraft(null);
+              setEditorVersion(version => version + 1);
               setMode("edit");
             }}>임시 초안 불러오기</button>
           </div>}
@@ -259,41 +271,25 @@ export default function LectureEditor({ id }: { id: string }) {
           {mode === "edit" ? <fieldset className="lecture-editor-fields" disabled={saving}>
             <label className="lecture-title-label">강의 제목<input className="lecture-title-input" maxLength={120} required placeholder="강의 제목" value={draft.title} onChange={(event) => editDraft({ ...draft, title: event.target.value })} /></label>
             <label className="lecture-summary-label">강의 소개 <small>선택</small><textarea rows={2} maxLength={2000} placeholder="강의 목록에서 볼 짧은 메모" value={draft.description} onChange={(event) => editDraft({ ...draft, description: event.target.value })} /></label>
-            <div className="lecture-section-title"><h2>강의 필기</h2>{shouldSaveDraft && <span>저장할 변경 내용이 있어요</span>}</div>
-            <div className="lecture-capture">
+            {draftSaved && shouldSaveDraft && <span className="lecture-draft-status" role="status">이 기기에 임시저장됨</span>}
+            <details className="lecture-capture">
+              <summary>힌트 · 붙여넣기 및 AI 도구</summary>
+              <p>필기는 본문에 바로 붙여넣을 수 있어요. 손그림은 필요한 줄에서 추가하세요.</p>
               <InputTools destination="강의 필기" limit={blockTextLimit} onApply={(text) => {
-                if (draft.blocks.length >= blockLimit) return "필기 블록이 가득 찼어요.";
-                add("text", undefined, text);
+                if (draft.blocks.length >= blockLimit) return "필기 분량이 한도를 넘었어요.";
+                editDraft({ ...draft, blocks: [...draft.blocks, { id: crypto.randomUUID(), kind: "text", text }] });
+                setEditorVersion(version => version + 1);
               }} />
-              {!draft.blocks.length && <p>복사한 필기를 붙여넣거나 아래에서 본문 블록을 추가하세요.</p>}
-            </div>
-            {draft.blocks.map((block, index) => <div className="lecture-block" key={block.id} id={"block-" + block.id}>
-              <div className="block-head">
-                <span>{tools.find((tool) => tool.kind === block.kind)?.label}</span>
-                <div className="block-actions">
-                  <button className="icon-button" type="button" disabled={index === 0} title="위로 이동" aria-label="블록 위로 이동" onClick={() => move(index, -1)}><ChevronUp size={18} /></button>
-                  <button className="icon-button" type="button" disabled={index === draft.blocks.length - 1} title="아래로 이동" aria-label="블록 아래로 이동" onClick={() => move(index, 1)}><ChevronDown size={18} /></button>
-                  <button className="icon-button danger" type="button" title="블록 삭제" aria-label="블록 삭제" onClick={() => {
-                    if ((block.kind === "drawing" ? block.strokes.length : block.text.trim()) && !window.confirm("이 필기 블록을 삭제할까요?")) return;
-                    editDraft({ ...draft, blocks: draft.blocks.filter((item) => item.id !== block.id) });
-                  }}><Trash2 size={17} /></button>
-                </div>
-              </div>
-              {block.kind !== "drawing" && block.kind !== "code" && block.text.trim() && <InputTools polishOnly
-                destination={tools.find((tool) => tool.kind === block.kind)?.label ?? "필기"} current={block.text}
-                limit={blockTextLimit} onApply={(text, replace) => {
-                  const next = replace ? text : block.text + "\n\n" + text;
-                  if (next.length > blockTextLimit) return "블록이 너무 길어요. 새 본문 블록에 나누어 추가해 주세요.";
-                  update({ ...block, text: next });
-                }} />}
-              {block.kind === "drawing" ? <Drawing strokes={block.strokes} edit={(strokes) => update({ ...block, strokes })} />
-                : <textarea aria-label={tools.find((tool) => tool.kind === block.kind)?.label} className={"lecture-textarea " + block.kind}
-                    placeholder={block.kind === "list" ? "한 줄에 한 항목씩 입력하세요." : block.kind === "heading" ? "소제목 입력" : "필기 내용을 입력하거나 붙여 넣으세요."}
-                    rows={block.kind === "heading" ? 1 : 4} maxLength={blockTextLimit} value={block.text}
-                    onChange={(event) => update({ ...block, text: event.target.value })} />}
-              {index < draft.blocks.length - 1 && <details className="insert-block"><summary><Plus size={15} /> 여기서 블록 추가</summary>{addTools(block.id)}</details>}
-            </div>)}
-            {addTools()}
+            </details>
+            {versions.length > 0 && <details className="lecture-versions">
+              <summary>복원 기록</summary>
+              {versions.map(({ time, draft: previous }) => <button key={time} type="button" className="secondary" onClick={() => {
+                if (!window.confirm("이 시점의 강의 내용으로 복원할까요?")) return;
+                editDraft(previous);
+                setEditorVersion(version => version + 1);
+              }}>{new Date(time).toLocaleString("ko-KR")} 복원</button>)}
+            </details>}
+            <LectureRichText key={editorVersion} blocks={draft.blocks} disabled={saving} onChange={blocks => editDraft({ ...draft, blocks })} />
           </fieldset> : <>
             <h1 className="lecture-title"><LinkedTerms text={draft.title || "제목 없는 강의"} /></h1>
             <LectureContent draft={draft} />

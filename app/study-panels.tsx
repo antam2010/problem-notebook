@@ -38,6 +38,7 @@ export default function StudyPanels({
   view, study, notes, loading, error, retry, courseFilter, setCourseFilter, examFocus, setExamFocus,
   openCourseExams, openNote, addExamNote, onSaved, onDeleted,
 }: Props) {
+  const [lastLecture, setLastLecture] = useState("");
   const [review, setReview] = useState<Exam | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [query, setQuery] = useState("");
@@ -54,12 +55,23 @@ export default function StudyPanels({
     }
   }, [view, examFocus]);
 
+  useEffect(() => {
+    function loadLastLecture() {
+      try { setLastLecture(localStorage.getItem("problem-notebook:last-lecture") ?? ""); }
+      catch { /* Optional shortcut. */ }
+    }
+    loadLastLecture();
+    window.addEventListener("pageshow", loadLastLecture);
+    return () => window.removeEventListener("pageshow", loadLastLecture);
+  }, []);
+
   const isExam = view === "exams";
   const itemName = isExam ? "시험" : "강의";
   const courseById = new Map(study.courses.map((course) => [course.id, course.title]));
   const noteById = new Map(notes.map((note) => [note.id, note]));
   const search = query.trim().toLocaleLowerCase("ko");
   const allItems = isExam ? study.exams : study.courses;
+  const resume = study.courses.find(course => course.id === lastLecture);
   const items = allItems.filter((item) => {
     if ("courseId" in item) {
       if (courseFilter && item.courseId !== courseFilter) return false;
@@ -158,8 +170,12 @@ export default function StudyPanels({
         {isExam
           ? <button className="primary" type="button" onClick={() => start()} disabled={loading || !!error}><Plus size={19} /> 시험 기록 추가</button>
           // eslint-disable-next-line @next/next/no-html-link-for-pages -- 새 강의 편집기를 전체 페이지 로드로 연다(옆 강의 링크 둘과 같은 방식)
-          : <a className="primary" href="/lecture/new"><Plus size={19} /> 강의 추가</a>}
+          : <a className="primary" href="/lecture/new"><Plus size={19} /> 새 메모</a>}
       </div>
+      {!isExam && resume && <div className="lecture-resume">
+        <div><strong>마지막 강의를 이어 쓸까요?</strong><p>{resume.title}</p></div>
+        <a className="secondary" href={`/lecture/${resume.id}#edit`}>이어 쓰기</a>
+      </div>}
       <div className="study-filters">
         <label className="search"><Search size={19} aria-hidden="true" />
           <input type="search" aria-label={itemName + " 검색"} placeholder={isExam ? "시험명, 날짜, 강의로 검색" : "강의명, 메모 검색"} value={query} onChange={(e) => setQuery(e.target.value)} />
