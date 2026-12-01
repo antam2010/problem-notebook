@@ -1,4 +1,5 @@
 import { draftAction, emptyDraft, problemKey, readEditableProposal, readProposal, type Draft, type Proposal } from "../app/assistant-model";
+import { termFields, termKey } from "../app/glossary-model";
 import { idSchema } from "../app/study-model";
 import { conflict, readBody, respond, unauthorized } from "./http";
 import type { Store } from "./assistant-store";
@@ -81,13 +82,16 @@ export function assistantHandlers(deps: Dependencies) {
     if (item.action === "commit") {
       if (!draft.revision) return notFound();
       const selected = proposal.problems.filter((problem) => problem.selected);
+      const terms = proposal.terms.filter((term) => term.selected);
       let checked: Proposal;
       try {
-        checked = readProposal({ ...proposal, problems: selected, lecture: proposal.lecture?.selected ? proposal.lecture : null });
+        checked = readProposal({ ...proposal, problems: selected, lecture: proposal.lecture?.selected ? proposal.lecture : null, terms });
+        // 용어사전에 넣으려면 뜻까지 있어야 한다.
+        terms.forEach((term) => termFields.parse(term));
       } catch {
-        return invalid("문제 본문과 빈칸별 답, 강의 제목, 시험 이름과 날짜를 확인해 주세요.");
+        return invalid("문제 본문과 빈칸별 답, 강의 제목, 시험 이름과 날짜, 용어와 뜻을 확인해 주세요.");
       }
-      if (!selected.length && !proposal.lecture?.selected) return invalid("저장할 항목을 선택해 주세요.");
+      if (!selected.length && !proposal.lecture?.selected && !terms.length) return invalid("저장할 항목을 선택해 주세요.");
       if (proposal.exam && !selected.length) return invalid("시험에 연결할 문제를 선택해 주세요.");
       if (!proposal.exam && selected.some((problem) => problem.existingId)) {
         return invalid("기존 문제를 다시 사용하려면 연결할 시험을 선택해 주세요.");
@@ -95,13 +99,16 @@ export function assistantHandlers(deps: Dependencies) {
       if (new Set(selected.map((problem) => problem.existingId ?? problemKey(problem.problem))).size !== selected.length) {
         return invalid("같은 문제가 두 번 선택됐어요. 항목을 확인해 주세요.");
       }
+      if (new Set(checked.terms.map((term) => termKey(term.word))).size !== checked.terms.length) {
+        return invalid("같은 용어가 두 번 선택됐어요. 항목을 확인해 주세요.");
+      }
       try {
         return respond({ draft: await store.commit(owner, { ...changed, proposal: checked, job: null }) });
       } catch (error) {
         console.error("Notebook assistant commit failed", error instanceof Error ? error.name : "UnknownError");
         const updated = await store.get(owner, item.id);
         if (updated?.receipt) return respond({ draft: updated });
-        return respond({ error: "일괄 저장에 실패했어요. 시험 문제 수, 기존 문제 연결 또는 최신 초안을 확인해 주세요." }, 409);
+        return respond({ error: "일괄 저장에 실패했어요. 시험 문제 수, 기존 문제 연결, 이미 있는 용어 또는 최신 초안을 확인해 주세요." }, 409);
       }
     }
 

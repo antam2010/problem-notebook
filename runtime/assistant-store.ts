@@ -1,4 +1,5 @@
 import { draftTitle, type Draft, type DraftSummary } from "../app/assistant-model";
+import { termKey } from "../app/glossary-model";
 
 export type Statement = { sql: string; args: (string | number)[] };
 export type Query = (statement: Statement) => Promise<Record<string, unknown>[]>;
@@ -69,7 +70,16 @@ export function assistantStore(query: Query, batch: Batch, postgres = false) {
     const exam = proposal.exam;
     const examId = exam?.existingId || (exam && crypto.randomUUID());
     const lectureId = lecture && crypto.randomUUID();
-    const next: Draft = { ...draft, receipt: { lecture: !!lecture, problems: problems.length, exams: !!exam } };
+    const terms = proposal.terms.filter((term) => term.selected);
+    const found = terms.length ? await query(statement(
+      `SELECT normalized FROM glossary WHERE owner = ? AND normalized IN (${terms.map(() => "?").join(", ")})`,
+      owner, ...terms.map((term) => termKey(term.word)),
+    )) : [];
+    const existing = new Set(found.map((row) => String(row.normalized)));
+    // 이미 있는 용어는 덮어쓰지 않고 건너뛴다.
+    const added = terms.filter((term) => !existing.has(termKey(term.word)));
+    const next: Draft = { ...draft, receipt: { lecture: !!lecture, problems: problems.length, exams: !!exam,
+      ...(terms.length ? { terms: added.length, skippedTerms: terms.length - added.length } : {}) } };
     const steps = [statement(
       "UPDATE assistant_drafts SET state = CASE WHEN revision = ? THEN ? ELSE NULL END, title = ?, revision = ?, updated_at = ?, status = ? WHERE owner = ? AND id = ?",
       draft.revision - 1, ...values(next), owner, draft.id,
@@ -101,6 +111,11 @@ export function assistantStore(query: Query, batch: Batch, postgres = false) {
         owner, examId, noteId, owner, examId, owner, examId, noteId,
       ));
     }
+    // @MX:NOTE: [AUTO] ON CONFLICT를 붙이지 않는다. 확인과 저장 사이에 같은 용어가 들어오면 전체를 되돌려야 receipt의 숫자가 실제로 쓴 것과 맞는다.
+    for (const term of added) steps.push(statement(
+      "INSERT INTO glossary (owner, id, word, normalized, definition, revision) VALUES (?, ?, ?, ?, ?, 1)",
+      owner, crypto.randomUUID(), term.word, termKey(term.word), term.definition,
+    ));
     await batch(steps);
     return next;
   }

@@ -7,12 +7,12 @@ import { GET, POST } from "./assistant";
 // 행 확인은 owner 범위의 SQL로만 하고, 테스트마다 owner를 새로 만들어 행 수를 정확히 센다.
 // notes.blank_answers의 저장 모양은 일부러 단언하지 않는다. 같은 프로세스에서 getDb()가 먼저 불렸는지에 따라
 // jsonb 배열 또는 jsonb 문자열로 저장되는 것이 확인됐고, 고칠지는 사용자 결정으로 남겼다(SPEC-INFRA-001 progress.md §E.2 M1).
-// @MX:NOTE: [AUTO] 정상 경로(새 시험 commit, 빈자리 있는 기존 시험 commit)를 먼저 확인하고 위치 999 시험의 409 가드는 그 뒤에 고정한다. 서비스가 모든 commit 실패를 409로 바꾸므로(runtime/assistant-service.ts:97-104) 순서를 바꾸면 SQL 고장이 정상 응답처럼 고정될 수 있다.
+// @MX:NOTE: [AUTO] 정상 경로(새 시험 commit, 빈자리 있는 기존 시험 commit)를 먼저 확인하고 위치 999 시험의 409 가드는 그 뒤에 고정한다. 서비스가 모든 commit 실패를 409로 바꾸므로(runtime/assistant-service.ts:105-112) 순서를 바꾸면 SQL 고장이 정상 응답처럼 고정될 수 있다.
 // @MX:SPEC: SPEC-INFRA-001
 const auth = vi.hoisted(() => ({ user: null as { userId: string } | null }));
 vi.mock("./auth", () => ({ getNotebookUser: async () => auth.user }));
 
-const commitFailedError = "일괄 저장에 실패했어요. 시험 문제 수, 기존 문제 연결 또는 최신 초안을 확인해 주세요.";
+const commitFailedError = "일괄 저장에 실패했어요. 시험 문제 수, 기존 문제 연결, 이미 있는 용어 또는 최신 초안을 확인해 주세요.";
 const source = "세포 단원 메모";
 
 let owner = "";
