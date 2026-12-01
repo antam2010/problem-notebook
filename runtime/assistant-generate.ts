@@ -1,7 +1,7 @@
 // 도우미 초안 만들기. Next.js를 가져오지 않아 나중에 별도 작업기(워커)에서도 쓸 수 있다.
 import { z } from "zod";
 import { previewProposal, type Draft, type Proposal } from "../app/assistant-model";
-import { modules, selectModules, type PromptOverrides } from "../app/assistant-modules";
+import { isFilled, mentions, modules, selectModules, type Module, type PromptOverrides } from "../app/assistant-modules";
 
 export type ModelConfig = { url?: string; model?: string; vision?: string; key?: string; prompts?: PromptOverrides };
 
@@ -51,6 +51,8 @@ export async function generateDraft(draft: Draft, config: ModelConfig, send: typ
 
   const picked = selectModules(command, draft.source, draft.proposal);
   const chosen = picked.map((id) => modules[id]);
+  // 요청에서 강의처럼 한 기능을 콕 집었는데 초안에 아직 없으면, 모델이 null로 건너뛰지 못하게 한다.
+  const asked = new Set(picked.filter((id) => (modules[id] as Module).asked && mentions(command, id) && !isFilled(draft.proposal, id)));
   const now = new Date();
   const context = chosen.includes(modules.exam) ? dateContext(`${draft.source}\n${command}`, now) : undefined;
   // 계산한 dates는 맨 끝에 둔다. 원문 앞에 두면 모델이 자주 놓쳤다(모레 시험: 8/8 → 0/8).
@@ -66,7 +68,7 @@ export async function generateDraft(draft: Draft, config: ModelConfig, send: typ
   ];
   const schema = z.toJSONSchema(z.object({
     reply: z.string(),
-    proposal: z.object(Object.fromEntries(chosen.map((part) => [part.key, part.output]))),
+    proposal: z.object(Object.fromEntries(picked.map((id) => [modules[id].key, asked.has(id) ? (modules[id] as Module).asked : modules[id].output]))),
   }));
   delete schema.$schema;
   // @MX:NOTE: [AUTO] 작업 하나에 모델 호출은 한 번이다. run()의 4분 lease는 150초 제한 한 번을 전제로 한다.
@@ -88,6 +90,9 @@ export async function generateDraft(draft: Draft, config: ModelConfig, send: typ
     .parse(JSON.parse(answer.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/, "")));
   // 고르지 않은 칸은 모델에 보내지도 받지도 않고 지금 초안 그대로 둔다.
   let proposal: Proposal = draft.proposal;
-  for (const part of chosen) proposal = { ...proposal, ...part.apply(output.proposal[part.key], draft.proposal) };
+  for (const id of picked) {
+    const part = modules[id];
+    proposal = { ...proposal, ...part.apply(output.proposal[part.key], draft.proposal, { source: draft.source, asked: asked.has(id) }) };
+  }
   return { reply: output.reply, proposal };
 }

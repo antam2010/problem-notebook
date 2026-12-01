@@ -58,7 +58,24 @@ function uniqueTerms<T extends { word: string }>(terms: T[]) {
   });
 }
 
-type Module = {
+export const lectureOutput = z.object({ title: z.string(), description: z.string(), body: z.string() });
+
+// 새로 만드는 강의는 모델이 비우거나 빠뜨린 제목·소개·내용을 원문으로 채운다. 채울 글이 없으면 null이다.
+export function completeLecture(lecture: z.infer<typeof lectureOutput> | null, source: string) {
+  const body = lecture?.body.trim() || source.trim();
+  if (!body) return null;
+  // 제목과 소개를 따올 때는 제목 표시(#)와 목록 기호·번호를 뗀다.
+  const lines = body.split("\n").map((line) => line.replace(/^\s*#{1,6}\s+/, "").replace(/^(?:[\s>*•·-]+|\d+[.)]\s+)+/, "").trim()).filter(Boolean);
+  const given = lecture?.title.trim();
+  const title = given || (lines[0] ?? "").slice(0, 60);
+  if (!title) return null;
+  // 제목으로 쓴 줄은 소개에서 건너뛴다.
+  const rest = given ? lines.filter((line) => line !== given) : lines.slice(1);
+  const description = lecture?.description.trim() || (rest[0] ?? "").slice(0, 120);
+  return { title, description, body };
+}
+
+export type Module = {
   key: keyof Parts;
   keywords: string[];
   example: string;
@@ -66,10 +83,12 @@ type Module = {
   prompt: string;
   // 모델에게 보여 주는 결과 모양이다. 구조만 담고, 개수·길이·빈칸 답 규칙은 apply가 확인한다.
   output: z.ZodType;
+  // 요청에서 이 기능을 콕 집었는데 초안에 아직 결과가 없을 때 쓰는 결과 모양이다. null을 허용하지 않아 모델이 빈 결과로 넘기지 못한다.
+  asked?: z.ZodType;
   // 지금 초안에서 모델에게 보낼 값. 선택 여부와 기존 항목 연결은 화면 상태라 보내지 않는다.
   input: (parts: Parts) => unknown;
-  // 모델 응답을 검증하고 다듬어 초안의 해당 칸을 돌려준다.
-  apply: (raw: unknown, previous: Parts) => Partial<Parts>;
+  // 모델 응답을 검증하고 다듬어 초안의 해당 칸을 돌려준다. context는 원문과 asked 여부다.
+  apply: (raw: unknown, previous: Parts, context: { source: string; asked: boolean }) => Partial<Parts>;
 };
 
 export const modules = {
@@ -77,11 +96,15 @@ export const modules = {
     key: "lecture",
     keywords: ["강의", "필기", "수업"],
     example: "강의 메모 정리",
-    prompt: "for long lectures use Markdown headings starting with ## on separate lines. Use null when there is no lecture content.",
-    output: z.object({ title: z.string(), description: z.string(), body: z.string() }).nullable(),
+    prompt: "organize the source into one lecture note and fill all three fields: title is a short, specific lecture name of at most 40 characters; description is one or two sentences saying what the lecture covers; body is the full note, with a Markdown heading starting with ## on its own line for each topic and short plain lines under it without list markers, keeping every fact, term, number and example from the source and dropping nothing. Use null only when the source has no lecture content.",
+    output: lectureOutput.nullable(),
+    asked: lectureOutput,
     input: ({ lecture }) => lecture && { title: lecture.title, description: lecture.description, body: lecture.body },
-    apply: (raw, { lecture }) => {
-      const parsed = lectureDraft.omit({ selected: true }).nullable().parse(raw);
+    apply: (raw, { lecture }, { source, asked }) => {
+      const answer = lectureOutput.nullable().parse(raw);
+      // 새로 만드는 강의만 빈 칸을 채운다. 이미 있는 강의는 모델이 바꾼 그대로 둔다.
+      const filled = lecture ? answer : answer || asked ? completeLecture(answer, source) : null;
+      const parsed = lectureDraft.omit({ selected: true }).nullable().parse(filled);
       return { lecture: parsed && { ...parsed, selected: lecture?.selected ?? true } };
     },
   },
@@ -148,14 +171,17 @@ export function mentions(command: string, id: ModuleId) {
   return modules[id].keywords.some((word) => text.includes(word));
 }
 
+// 지금 초안에 이 기능의 결과가 이미 있는지.
+export function isFilled(parts: Parts, id: ModuleId) {
+  const value = parts[modules[id].key];
+  return Array.isArray(value) ? value.length > 0 : Boolean(value);
+}
+
 // @MX:NOTE: [AUTO] 모델을 부르지 않고 요청 낱말 → 지금 초안에 있는 칸 → 원문의 문제·답 표기 순서로 고른다. 그래도 가려낼 수 없으면 전부 고르고, 시험을 고르면 문제도 고른다.
 export function selectModules(command: string, source: string, parts: Parts): ModuleId[] {
   const picked = new Set(moduleIds.filter((id) => mentions(command, id)));
   if (!picked.size) {
-    for (const id of moduleIds) {
-      const value = parts[modules[id].key];
-      if (Array.isArray(value) ? value.length : value) picked.add(id);
-    }
+    for (const id of moduleIds) if (isFilled(parts, id)) picked.add(id);
   }
   if (!picked.size && /^[ \t]*문제[ \t]*[:：]/m.test(source) && /^[ \t]*(?:답|정답)[ \t]*[:：]/m.test(source)) picked.add("problem");
   if (!picked.size) return moduleIds;

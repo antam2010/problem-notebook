@@ -255,4 +255,50 @@ describe.skipIf(!hasDatabase)("도우미 일괄 저장 (PostgreSQL)", () => {
 
     expect(await readDraft(id)).toMatchObject({ source: "옛 원문", proposal: { terms: [] } });
   });
+
+  function remove(id: string) {
+    return POST(jsonRequest({ action: "delete", id }));
+  }
+
+  it("대화 삭제: 내 대화만 지우고, 일괄 저장으로 이미 만든 강의·문제는 그대로 둔다", async () => {
+    const proposal = {
+      lecture: { title: "세포", description: "소개", body: "# 세포\n본문", selected: true },
+      problems: [{ problem: "세포막의 주성분은?", answer: "인지질", blankAnswers: [], selected: true }],
+      exam: null,
+    };
+    const id = await saveDraft(proposal);
+    expect((await commit(id, proposal)).status).toBe(200);
+    const before = await rowCounts();
+
+    const response = await remove(id);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect((await GET(new Request(`http://localhost/api/assistant?id=${id}`))).status).toBe(404);
+    expect(await rowCounts()).toEqual(before);
+    expect((await remove(id)).status).toBe(404);
+  });
+
+  it("대화 삭제: 다른 계정의 대화는 지울 수 없다", async () => {
+    const id = await saveDraft(termsOnly([]));
+    auth.user = { userId: newOwner("assistant-other") };
+
+    const response = await remove(id);
+
+    expect(response.status).toBe(404);
+    auth.user = { userId: owner };
+    expect(await readDraft(id)).toMatchObject({ id, revision: 1 });
+    const [row] = await getConnection()`SELECT count(*)::int AS count FROM assistant_drafts WHERE owner = ${owner} AND id = ${id}`;
+    expect(row.count).toBe(1);
+  });
+
+  it("대화 삭제: 로그인하지 않으면 401이고 아무것도 지우지 않는다", async () => {
+    const id = await saveDraft(termsOnly([]));
+    auth.user = null;
+
+    expect((await remove(id)).status).toBe(401);
+
+    auth.user = { userId: owner };
+    expect(await readDraft(id)).toMatchObject({ id, revision: 1 });
+  });
 });

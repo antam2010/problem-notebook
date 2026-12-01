@@ -65,6 +65,8 @@ export function assistantHandlers(deps: Dependencies) {
     const item = parsed.data;
     const store = deps.store();
     const owner = user.userId;
+    // owner 범위의 삭제라 다른 계정의 대화는 지울 수 없다. 진행 중인 작업이 있어도 지울 수 있고, 뒤늦게 끝난 작업은 저장 단계에서 버려진다.
+    if (item.action === "delete") return await store.remove(owner, item.id) ? respond({ ok: true }) : notFound();
     const draft = await store.get(owner, item.id) ?? emptyDraft(item.id);
 
     if (item.action === "resume") {

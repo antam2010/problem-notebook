@@ -6,7 +6,7 @@ import { apiRequest } from "./api-client";
 import { moduleIds, modules, promptLimit, type ModuleId, type PromptOverrides } from "./assistant-modules";
 
 const guides: Record<ModuleId, { title: string; hint: string }> = {
-  lecture: { title: "강의", hint: "강의 메모를 정리할 때 써요." },
+  lecture: { title: "강의", hint: "강의 메모를 정리할 때 써요. title, description, body 설명을 지우면 제목·소개·내용이 비거나 정리가 실패할 수 있어요." },
   problem: { title: "문제", hint: "원문을 문제와 답으로 나눌 때 써요. answer, blankAnswers, () 설명을 지우면 문제 나누기가 실패할 수 있어요." },
   exam: { title: "시험", hint: "시험 이름과 날짜를 정할 때 써요. calendar, dates 설명을 지우면 ‘다음 주 월요일’ 같은 날짜가 틀릴 수 있어요." },
   term: { title: "용어", hint: "용어와 뜻을 뽑을 때 써요." },

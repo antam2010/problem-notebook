@@ -103,13 +103,13 @@ describe("previewProposal", () => {
     expect(problems.at(-1)).toEqual({ problem: "문제 30", answer: "답 30", blankAnswers: [], selected: true });
   });
 
-  it.each(["강의로 정리해줘", "필기 정리", "메모로 남겨줘"])("명령 `%s`: 문제 없이 원문 전체를 강의로 만들고 제목은 첫 줄 120자", (command) => {
+  it.each(["강의로 정리해줘", "필기 정리", "메모로 남겨줘"])("명령 `%s`: 문제 없이 원문 전체를 강의로 만들고 제목은 첫 줄 60자, 소개는 다음 줄", (command) => {
     const source = `  ${"가".repeat(130)}\n1. 세포는 생명의 단위다 / 답\n  `;
     const result = previewProposal(source, command, proposalWith());
 
     expect(result.reply).toBe(draftedReply);
     expect(result.proposal).toEqual({
-      lecture: { title: "가".repeat(120), description: "", body: `${"가".repeat(130)}\n1. 세포는 생명의 단위다 / 답`, selected: true },
+      lecture: { title: "가".repeat(60), description: "세포는 생명의 단위다 / 답", body: `${"가".repeat(130)}\n1. 세포는 생명의 단위다 / 답`, selected: true },
       problems: [],
       exam,
       terms: [],

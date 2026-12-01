@@ -1,9 +1,9 @@
 "use client";
 
-import { BookA, BookOpen, Camera, Check, ClipboardList, FileText, Plus, Send, X } from "lucide-react";
+import { BookA, BookOpen, Camera, Check, ClipboardList, FileText, Plus, Send, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { emptyDraft, emptyProposal, problemKey, sourceLimit, type Draft, type DraftSummary, type Proposal } from "./assistant-model";
-import { apiRequest } from "./api-client";
+import { apiRequest, RequestError } from "./api-client";
 import { moduleIds, modules } from "./assistant-modules";
 import { termKey, type Term } from "./glossary-model";
 import { blankCount, titleOf, type Note } from "./note";
@@ -222,6 +222,39 @@ export default function StudyAssistant() {
     void resources().catch((err) => setError(messageOf(err)));
   }
 
+  // 대화와 등록 초안만 지운다. 일괄 저장으로 이미 만든 문제·강의·시험·용어는 그대로 남는다.
+  async function removeDraft() {
+    if (!draft || operation.current) return;
+    const saved = draft.revision > 0;
+    const message = saved
+      ? `${pending(draft) ? "초안을 만드는 중이에요. " : ""}이 대화를 삭제할까요? 대화와 등록 초안만 지워지고, 이미 저장한 문제·강의·시험·용어는 그대로 있어요.`
+      : "작성 중인 내용을 지울까요? 아직 저장하지 않은 대화예요.";
+    if (!window.confirm(message)) return;
+    operation.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      try {
+        if (saved) await apiRequest("assistant", "POST", { action: "delete", id: draft.id });
+      } catch (err) {
+        // 다른 화면에서 이미 지웠다면 같은 결과다.
+        if (!(err instanceof RequestError && err.status === 404)) throw err;
+      }
+      accept(emptyDraft(crypto.randomUUID()));
+      setCommand("");
+      setTab("chat");
+      announceUpdate();
+      await resources().catch(() => {});
+      setStatus("대화를 삭제했어요.");
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
+  }
+
   async function attach(file?: File) {
     if (!file || !draft) return;
     if (!/^image\/(?:jpeg|png|webp)$/.test(file.type) || file.size > 20000000) {
@@ -301,11 +334,16 @@ export default function StudyAssistant() {
           </div>
         </header>
         <div className="sheep-toolbar">
-          <label>대화 <select value={draft?.revision ? draft.id : ""} disabled={busy} onChange={(event) => { if (event.target.value) void open(event.target.value); }}>
-            <option value="">새 대화 선택</option>
-            {draft?.revision && !drafts.some((item) => item.id === draft.id) && <option value={draft.id}>현재 대화</option>}
-            {drafts.map((item) => <option value={item.id} key={item.id}>{item.title} · {item.status}</option>)}
-          </select></label>
+          <div className="sheep-pick">
+            <label>대화 <select value={draft?.revision ? draft.id : ""} disabled={busy} onChange={(event) => { if (event.target.value) void open(event.target.value); }}>
+              <option value="">새 대화 선택</option>
+              {draft?.revision && !drafts.some((item) => item.id === draft.id) && <option value={draft.id}>현재 대화</option>}
+              {drafts.map((item) => <option value={item.id} key={item.id}>{item.title} · {item.status}</option>)}
+            </select></label>
+            <button type="button" className="icon-button danger" aria-label="이 대화 삭제" title="이 대화 삭제"
+              disabled={busy || !draft || (!draft.revision && !dirty && !draft.source && !draft.messages.length)}
+              onClick={() => void removeDraft()}><Trash2 size={18} /></button>
+          </div>
           <div className="sheep-tabs" role="group" aria-label="도우미 화면">
             <button className="secondary" type="button" aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>채팅</button>
             <button className="secondary" type="button" aria-pressed={tab === "draft"} onClick={() => setTab("draft")}>등록 초안</button>
@@ -387,7 +425,9 @@ export default function StudyAssistant() {
                     editProposal({ ...proposal, lecture: { ...proposal.lecture!, selected: event.target.checked } })} /><BookOpen size={16} />강의노트</label>
                   <label>강의 제목<input value={proposal.lecture.title} maxLength={120} onChange={(event) =>
                     editProposal({ ...proposal, lecture: { ...proposal.lecture!, title: event.target.value } })} /></label>
-                  <label>필기<textarea rows={4} maxLength={sourceLimit} value={proposal.lecture.body} onChange={(event) =>
+                  <label>강의 소개<textarea rows={2} maxLength={2000} value={proposal.lecture.description} placeholder="강의 목록에 보일 짧은 소개" onChange={(event) =>
+                    editProposal({ ...proposal, lecture: { ...proposal.lecture!, description: event.target.value } })} /></label>
+                  <label>강의 내용<textarea rows={6} maxLength={sourceLimit} value={proposal.lecture.body} onChange={(event) =>
                     editProposal({ ...proposal, lecture: { ...proposal.lecture!, body: event.target.value } })} /></label>
                 </div>}
                 {proposal.problems.length > 0 && <div className="sheep-result">

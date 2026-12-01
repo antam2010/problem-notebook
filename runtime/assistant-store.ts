@@ -47,6 +47,12 @@ export function assistantStore(query: Query, batch: Batch, postgres = false) {
     }));
   }
 
+  // 대화(초안)만 지운다. 일괄 저장으로 이미 만든 강의·문제·시험·용어는 건드리지 않는다.
+  async function remove(owner: string, id: string) {
+    const rows = await query(statement("DELETE FROM assistant_drafts WHERE owner = ? AND id = ? RETURNING id", owner, id));
+    return rows.length > 0;
+  }
+
   function values(draft: Draft) {
     return [JSON.stringify(draft), draftTitle(draft), draft.revision, draft.updatedAt,
       draft.receipt ? "저장 완료" : draft.job?.state === "queued" || draft.job?.state === "running" ? "초안 만드는 중" : "작성 중"];
@@ -120,5 +126,5 @@ export function assistantStore(query: Query, batch: Batch, postgres = false) {
     return next;
   }
 
-  return { get, list, save, commit };
+  return { get, list, save, commit, remove };
 }

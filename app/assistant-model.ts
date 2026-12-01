@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { examDraft, lectureDraft, mentions, parseTerms, problemDraft, sourceLimit, termDraft, termLimit } from "./assistant-modules";
+import { completeLecture, examDraft, lectureDraft, mentions, parseTerms, problemDraft, sourceLimit, termDraft, termLimit } from "./assistant-modules";
 import { blankCount, fieldsSchema, parseProblemPaste, validAnswers } from "./note";
 import { idSchema } from "./study-model";
 
@@ -26,6 +26,7 @@ export const draftAction = z.discriminatedUnion("action", [
   draftFields.extend({ action: z.literal("send"), id: idSchema, revision: z.number().int().nonnegative(), command: z.string().trim().min(1).max(4000) }),
   draftFields.extend({ action: z.literal("commit"), id: idSchema, revision: z.number().int().positive() }),
   z.object({ action: z.literal("resume"), id: idSchema }),
+  z.object({ action: z.literal("delete"), id: idSchema }),
 ]);
 
 export type Message = { role: "user" | "assistant"; content: string };
@@ -87,6 +88,8 @@ export function previewProposal(source: string, command: string, proposal: Propo
       blankAnswers: count && count <= 100 ? Array.from({ length: count }, (_, i) => split.length === count ? split[i] : "") : [] });
     return fields.success ? [{ ...fields.data, selected: true }] : [];
   });
-  const lecture = lectureOnly ? { title: source.trim().split("\n")[0].slice(0, 120), description: "", body: source.trim(), selected: true } : null;
+  // 모델이 없어도 강의 제목·소개·내용을 원문에서 채운다.
+  const built = lectureOnly ? completeLecture(null, source) : null;
+  const lecture = built && { ...built, selected: true };
   return { reply: "붙여넣은 원문에서 초안을 만들었어요. 초안에서 내용과 시험 연결을 확인해 주세요.", proposal: { ...proposal, problems, lecture } };
 }
