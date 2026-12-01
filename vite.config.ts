@@ -46,7 +46,7 @@ function notebookSitesRuntime(): Plugin {
     transform(_source, id) {
       const filename = normalizePath(id.split("?", 1)[0]);
       if (!filename.startsWith(selectedDirectory)) return;
-      const name = /^([a-z]+)\.ts$/.exec(filename.slice(selectedDirectory.length))?.[1];
+      const name = /^([a-z-]+)\.ts$/.exec(filename.slice(selectedDirectory.length))?.[1];
       if (name) return `export * from "../sites/${name}";`;
     },
   };

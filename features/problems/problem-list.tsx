@@ -2,7 +2,7 @@
 
 import { FolderOpen, Search } from "lucide-react";
 import type { Ref } from "react";
-import { hasAnswer, type Note } from "@/app/note";
+import { titleOf, hasAnswer, type Note } from "@/app/note";
 import { loginLink } from "@notebook-runtime/account";
 import ProblemCard, { type ExamAppearance } from "./problem-card";
 
@@ -72,20 +72,23 @@ export default function ProblemList({
             {loginRequired ? <a className="secondary" href={loginLink.href} target="_top">{loginLink.label}</a>
               : <button className="secondary" type="button" onClick={onRetry}>다시 불러오기</button>}
           </div>
-        : visibleNotes.length ? <div className="notes">{visibleNotes.map((note) => (
+        : visibleNotes.length ? <div className="problem-browser">
+          <nav className="desktop-index" aria-label="문제 선택">{visibleNotes.map(note =>
+            <button type="button" key={note.id} onClick={() => document.getElementById("note-" + note.id)?.scrollIntoView({ block: "nearest" })}>{titleOf(note)}</button>)}</nav>
+          <div className="notes">{visibleNotes.map((note) => (
             <ProblemCard key={note.id} note={note} history={examHistory.get(note.id) ?? []}
               expanded={openNotes.has(note.id)} busy={busy} onEdit={onEdit} onDelete={onDelete}
               onHideSample={onHideSample} onOpenExam={onOpenExam} onToggleAnswer={onToggleAnswer} />
-          ))}</div>
+          ))}</div></div>
         : <div className="notes">
             <div className="empty">
               <span className="empty-icon"><FolderOpen size={23} /></span>
               <strong>{search || filter !== "all" ? "조건에 맞는 문제가 없어요" : "저장한 문제가 아직 없어요"}</strong>
               {!search && filter === "all" && <p>첫 문제를 기록해 보세요.</p>}
             </div>
-            {showSample && <ProblemCard note={sample} history={[]} expanded={openNotes.has(sample.id)}
+            {showSample && <details><summary>힌트 · 문제 예시</summary><ProblemCard note={sample} history={[]} expanded={openNotes.has(sample.id)}
               example busy={busy} onEdit={onEdit} onDelete={onDelete} onHideSample={onHideSample}
-              onOpenExam={onOpenExam} onToggleAnswer={onToggleAnswer} />}
+              onOpenExam={onOpenExam} onToggleAnswer={onToggleAnswer} /></details>}
           </div>}
     </section>
   );

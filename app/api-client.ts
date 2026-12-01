@@ -4,7 +4,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: "assistant" | `assistant?id=${string}` | "assistant?status" | "notes" | "study" | "glossary" | "prompts" | `study?lecture=${string}`, method = "GET", data?: object): Promise<T> {
+export async function apiRequest<T>(path: "lecture-drafts" | `lecture-drafts?id=${string}` | "assistant" | `assistant?id=${string}` | "assistant?status" | "notes" | "study" | "glossary" | "prompts" | `study?lecture=${string}`, method = "GET", data?: object): Promise<T> {
   const response = await fetch("/api/" + path, {
     method,
     cache: "no-store",

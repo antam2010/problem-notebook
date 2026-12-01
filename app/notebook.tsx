@@ -1,4 +1,5 @@
 "use client";
+import MobileStart from "./mobile-start";
 
 import {
   BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, SlidersHorizontal, X,
@@ -38,6 +39,7 @@ export default function Notebook() {
     router.replace("/login");
   }
   const [notes, setNotes] = useState<Note[]>([]);
+  const [mobileWriting, setMobileWriting] = useState(false);
   const [view, setView] = useState<View>("notes");
   const [study, setStudy] = useState<Study>(emptyStudy);
   const [studyLoading, setStudyLoading] = useState(true);
@@ -204,6 +206,7 @@ export default function Notebook() {
   function openNote(id: string) {
     setFilter("all");
     setQuery("");
+    setMobileWriting(false);
     setNoteFocus(id);
     navigate("notes");
   }
@@ -263,11 +266,15 @@ export default function Notebook() {
   const counts = { all: notes.length, solved, pending: notes.length - solved };
 
   function focusEditor() {
-    editor.current?.scrollIntoView({ block: "nearest" });
-    problemField.current?.focus({ preventScroll: true });
+    setMobileWriting(true);
+    requestAnimationFrame(() => {
+      editor.current?.scrollIntoView({ block: "nearest" });
+      problemField.current?.focus({ preventScroll: true });
+    });
   }
 
   function resetEditor() {
+    setMobileWriting(false);
     setFields(emptyFields);
     setEditing(null);
     setMetadataOpen(false);
@@ -430,6 +437,7 @@ export default function Notebook() {
           {menu("mobile-menu")}
         </header>
         <div className="workspace">
+          {view === "notes" && !mobileWriting && <MobileStart />}
           <section className="intro" aria-labelledby="page-title">
             <div>
               <h1 id="page-title">{currentPage.title}</h1>
@@ -444,7 +452,8 @@ export default function Notebook() {
             loading={studyLoading} error={studyError} retry={() => { void refreshStudy(); void refresh(); }}
             courseFilter={courseFilter} setCourseFilter={setCourseFilter} examFocus={examFocus} setExamFocus={setExamFocus}
             openCourseExams={openCourseExams} openNote={openNote} addExamNote={addExamNote} onSaved={onStudySaved} onDeleted={onStudyDeleted} />
-          : <div className="columns note-workspace">
+          : <div className={"columns note-workspace" + (mobileWriting ? " mobile-writing" : "")}>
+            {mobileWriting && <button type="button" className="mobile-back secondary" onClick={() => setMobileWriting(false)}>문제 목록으로</button>}
             <ProblemList notes={notes} sectionRef={listSection} examHistory={examHistory} openNotes={openNotes}
               sampleVisible={sampleVisible} query={query} filter={filter} loading={loading} loadError={loadError}
               loginRequired={loginRequired} busy={busy} onQueryChange={setQuery} onFilterChange={setFilter}

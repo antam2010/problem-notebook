@@ -129,6 +129,7 @@ export function GlossaryPanel() {
   const { terms, error, loading, refresh } = dictionary;
   const [query, setQuery] = useState("");
   const [fields, setFields] = useState<TermFields>(empty);
+  const [writing, setWriting] = useState(false);
   const [editing, setEditing] = useState<Term | null>(null);
   const [target, setTarget] = useState<Term | null>(null);
   const [busy, setBusy] = useState(false);
@@ -143,6 +144,7 @@ export function GlossaryPanel() {
   const visible = terms.filter((term) => termKey(term.word).includes(needle) || termKey(term.definition).includes(needle));
 
   function reset() {
+    setWriting(false);
     setFields(empty);
     setEditing(null);
     setFormError("");
@@ -153,11 +155,12 @@ export function GlossaryPanel() {
     const initial = editing ?? empty;
     if ((fields.word !== initial.word || fields.definition !== initial.definition) &&
         !window.confirm("작성 중인 내용을 닫고 이 용어를 수정할까요?")) return;
+    setWriting(true);
     setEditing(term);
     setFields({ word: term.word, definition: term.definition });
     setFormError("");
     setMessage("");
-    wordInput.current?.focus();
+    requestAnimationFrame(() => wordInput.current?.focus());
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -207,7 +210,10 @@ export function GlossaryPanel() {
     }
   }
 
-  return <div className="columns">
+  return <div className={"columns glossary-workspace" + (writing ? " mobile-writing" : "")}>
+    <button type="button" className="mobile-back secondary" onClick={() => setWriting(!writing)}>
+      {writing ? "용어 목록으로" : editing ? "용어 수정 이어 쓰기" : "용어 작성"}
+    </button>
     <section className="collection" aria-labelledby="glossary-list">
       <div className="section-heading"><h2 id="glossary-list">등록한 용어</h2><span className="count">{terms.length}개</span></div>
       <label className="search"><Search size={19} /><input type="search" aria-label="용어 검색" placeholder="용어 또는 뜻 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -217,7 +223,7 @@ export function GlossaryPanel() {
         : !visible.length ? <div className="empty">
           <span className="empty-icon"><BookOpen size={22} /></span>
           <strong>{needle ? "검색 결과가 없어요" : "등록한 용어가 없어요"}</strong>
-          {!needle && <p>예를 들어 ‘사과’를 ‘빨갛고 단 과일’로 등록할 수 있어요.</p>}
+          {!needle && <details><summary>힌트 · 용어 예시</summary><p>예를 들어 ‘사과’를 ‘빨갛고 단 과일’로 등록할 수 있어요.</p></details>}
         </div> : visible.map((term) => <article className="note-card glossary-card" key={term.id}>
           <div className="note-top"><h3>{term.word}</h3><div className="note-actions">
             <button className="icon-button" type="button" disabled={busy} aria-label={term.word + " 수정"} onClick={() => edit(term)}><Pencil size={17} /></button>
@@ -232,8 +238,8 @@ export function GlossaryPanel() {
         <div><h2 id="term-editor-title">{editing ? "용어 수정" : "새 용어"}</h2><p>등록한 용어에는 필기와 시험 문제에서 뜻이 표시돼요.</p></div>
       </div>
       <form onSubmit={save}><fieldset disabled={busy || loading || !!error}>
-        <label>용어<input ref={wordInput} required maxLength={80} placeholder="예. 사과" value={fields.word} onChange={(event) => setFields({ ...fields, word: event.target.value })} /></label>
-        <label>뜻<textarea required rows={5} maxLength={3000} placeholder="예. 빨갛고 단 과일" value={fields.definition} onChange={(event) => setFields({ ...fields, definition: event.target.value })} /></label>
+        <label>용어<input ref={wordInput} required maxLength={80} placeholder="용어 입력" value={fields.word} onChange={(event) => setFields({ ...fields, word: event.target.value })} /></label>
+        <label>뜻<textarea required rows={5} maxLength={3000} placeholder="뜻 입력" value={fields.definition} onChange={(event) => setFields({ ...fields, definition: event.target.value })} /></label>
         {formError && <p className="form-error" role="alert">{formError}</p>}
         <div className="form-actions">
           {editing && <button className="secondary" type="button" onClick={reset}>취소</button>}

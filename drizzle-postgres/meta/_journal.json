@@ -29,6 +29,13 @@
       "when": 1796137899580,
       "tag": "0003_assistant_prompts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796143779759,
+      "tag": "0004_lecture_drafts",
+      "breakpoints": true
     }
   ]
 }

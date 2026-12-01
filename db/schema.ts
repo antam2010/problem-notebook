@@ -79,3 +79,14 @@ export const assistantDrafts = sqliteTable("assistant_drafts", {
   primaryKey({ columns: [table.owner, table.id] }),
   index("assistant_drafts_owner_updated").on(table.owner, table.updatedAt),
 ]);
+
+export const lectureDrafts = sqliteTable("lecture_drafts", {
+  owner: text("owner").notNull(),
+  id: text("id").notNull(),
+  slot: integer("slot").notNull(),
+  version: integer("version").notNull(),
+  revision: integer("revision"),
+  updated: integer("updated").notNull(),
+  title: text("title").notNull(),
+  payload: text("payload").notNull(),
+}, table => [primaryKey({ columns: [table.owner, table.id, table.slot] })]);

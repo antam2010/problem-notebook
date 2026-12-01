@@ -12,7 +12,7 @@ import type { Course, CourseFields } from "./study-model";
 
 type Lecture = Course & { blocks: Block[] };
 type Draft = CourseFields & { blocks: Block[] };
-type StoredDraft = { id: string; revision: number | null; draft: Draft };
+type StoredDraft = { id: string; revision: number | null; draftVersion?: number; draft: Draft };
 const empty: Draft = { title: "", description: "", blocks: [] };
 
 function readDraft(key: string): StoredDraft | null {
@@ -58,7 +58,12 @@ function LectureContent({ draft }: { draft: Draft }) {
 
 export default function LectureEditor({ id }: { id: string }) {
   const isNew = id === "new";
-  const storageKey = "problem-notebook:lecture:" + id;
+  const storage = useRef("");
+  const cloudVersion = useRef(0);
+  const synced = useRef<Draft | null>(null);
+  const syncing = useRef(false);
+  const blocked = useRef(false);
+  const [syncMessage, setSyncMessage] = useState("");
   const [draft, setDraft] = useState<Draft>(empty);
   const [original, setOriginal] = useState<Draft>(empty);
   const [revision, setRevision] = useState<number | null>(null);
@@ -72,9 +77,6 @@ export default function LectureEditor({ id }: { id: string }) {
   const [draftSaved, setDraftSaved] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [versions, setVersions] = useState<{ time: number; draft: Draft }[]>([]);
-  const historyKey = () => "problem-notebook:lecture-versions:" + courseId.current;
-  const lastCheckpoint = useRef(0);
-  const checkpointDraft = useRef<Draft>(empty);
   const courseId = useRef(id);
   const savingRef = useRef(false);
   const attempt = useRef(0);
@@ -89,23 +91,31 @@ export default function LectureEditor({ id }: { id: string }) {
       if (myAttempt !== attempt.current) return;
       const server: Draft = record ? { title: record.title, description: record.description, blocks: record.blocks } : empty;
       const serverRevision = record?.revision ?? null;
-      const local = readDraft(storageKey);
-      courseId.current = record?.id || local?.id || crypto.randomUUID();
+      const query = new URL(window.location.href);
+      courseId.current = record?.id || query.searchParams.get("draft") || crypto.randomUUID();
+      if (isNew && !query.searchParams.has("draft")) {
+        query.searchParams.set("draft", courseId.current);
+        window.history.replaceState(null, "", query);
+      }
+      const cloud = await apiRequest<{ owner: string; version: number; revision: number | null; draft: Draft | null;
+        versions: typeof versions }>(`lecture-drafts?id=${courseId.current}`);
+      if (myAttempt !== attempt.current) return;
+      storage.current = "problem-notebook:lecture:" + cloud.owner + ":" + courseId.current;
+      const local = readDraft(storage.current);
+      const previous = readDraft("problem-notebook:lecture:" + id);
+      const remote = cloud.revision === serverRevision ? cloud.draft : null;
+      const base = remote ?? server;
+      synced.current = base;
+      cloudVersion.current = cloud.version;
       setOriginal(server);
-      checkpointDraft.current = server;
-      try {
-        const history = JSON.parse(localStorage.getItem(historyKey()) ?? "[]") as typeof versions;
-        setVersions(history);
-        lastCheckpoint.current = history[0]?.time ?? 0;
-        if (history[0]) checkpointDraft.current = history[0].draft;
-      } catch { /* Browser storage may be unavailable. */ }
+      setVersions(cloud.versions);
       setRevision(serverRevision);
-      if (local && local.revision === serverRevision) {
+      if (local && local.revision === serverRevision && local.draftVersion === cloud.version) {
         setDraft(local.draft);
         setMode("edit");
       } else {
-        setDraft(server);
-        setAvailableDraft(local);
+        setDraft(base);
+        setAvailableDraft(local ?? previous);
         setMode(isNew || window.location.hash === "#edit" ? "edit" : "read");
       }
       setReady(true);
@@ -127,14 +137,14 @@ export default function LectureEditor({ id }: { id: string }) {
     }
     const store = () => {
       try {
-        localStorage.setItem(storageKey, JSON.stringify({ id: courseId.current, revision, draft }));
+        localStorage.setItem(storage.current, JSON.stringify({ id: courseId.current, revision, draftVersion: cloudVersion.current, draft }));
         setDraftSaved(true);
       } catch {
         // The editor can still save to the server when browser storage is unavailable.
       }
     };
     restoreOnRefresh.current = store;
-  }, [draft, shouldSaveDraft, revision, storageKey]);
+  }, [draft, shouldSaveDraft, revision]);
 
   useEffect(() => {
     const keepDraft = () => restoreOnRefresh.current?.();
@@ -156,6 +166,7 @@ export default function LectureEditor({ id }: { id: string }) {
     setDraft(next);
     setSaved(false);
     setDraftSaved(false);
+    setSyncMessage("");
     if (id !== "new") {
       try { localStorage.setItem("problem-notebook:last-lecture", id); } catch { /* Optional shortcut. */ }
     }
@@ -167,16 +178,9 @@ export default function LectureEditor({ id }: { id: string }) {
       restoreOnRefresh.current?.();
       if (!ready || mode === "read" || !blocksSchema.safeParse(draft.blocks).success ||
         new TextEncoder().encode(JSON.stringify(draft.blocks)).length > documentBytes) return;
-      const now = Date.now();
-      if (now - lastCheckpoint.current < 300_000 ||
-        JSON.stringify(draft) === JSON.stringify(checkpointDraft.current)) return;
-      const next = [{ time: now, draft }, ...versions].slice(0, 5);
-      try {
-        localStorage.setItem(historyKey(), JSON.stringify(next));
-        lastCheckpoint.current = now;
-        checkpointDraft.current = draft;
-        setVersions(next);
-      } catch { /* Explicit server save is still available. */ }
+      if (!shouldSaveDraft || syncing.current || savingRef.current || blocked.current || synced.current === draft) return;
+      syncing.current = true;
+      void syncDraft(draft).catch(reportSyncError).finally(() => { syncing.current = false; });
     };
   });
   useEffect(() => {
@@ -191,9 +195,33 @@ export default function LectureEditor({ id }: { id: string }) {
     };
   }, []);
 
+  function reportSyncError(error: unknown) {
+    if (error instanceof RequestError && error.status === 409) {
+      blocked.current = true;
+      setSyncMessage("다른 기기의 수정본이 있어요. 새로고침 후 이어 쓸 초안을 선택하세요.");
+    } else setSyncMessage("동기화 대기 중 · 연결되면 다시 시도해요.");
+  }
+
+  async function syncDraft(snapshot: Draft) {
+    const result = await apiRequest<{ version: number }>("lecture-drafts", "PUT", {
+      id: courseId.current, version: cloudVersion.current, revision, draft: snapshot,
+    });
+    cloudVersion.current = result.version;
+    synced.current = snapshot;
+    restoreOnRefresh.current?.();
+    setSyncMessage("다른 기기에서도 이어 쓸 수 있어요");
+    if (versions[0] && Date.now() - versions[0].time < 300_000) return;
+    const history = await apiRequest<{ versions: typeof versions }>(`lecture-drafts?id=${courseId.current}`);
+    setVersions(history.versions);
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current || !ready) return;
+    if (syncing.current || blocked.current) {
+      setFormError(blocked.current ? "새로고침 후 이어 쓸 초안을 선택하세요." : "동기화가 끝난 뒤 저장해 주세요.");
+      return;
+    }
     if (!draft.title.trim()) {
       setFormError("강의 제목을 입력해 주세요.");
       setMode("edit");
@@ -212,13 +240,14 @@ export default function LectureEditor({ id }: { id: string }) {
     setFormError("");
     setSaved(false);
     try {
+      if (synced.current !== draft) await syncDraft(draft);
       const isCreating = revision === null;
       const { record } = await apiRequest<{ record: Course }>("study", isCreating ? "POST" : "PATCH", {
         entity: "course", id: courseId.current, revision: revision ?? undefined, ...draft,
       });
       const stored = { ...draft, title: record.title, description: record.description };
       restoreOnRefresh.current = null;
-      try { localStorage.removeItem(storageKey); sessionStorage.removeItem(storageKey); } catch { /* Optional browser draft. */ }
+      try { localStorage.removeItem(storage.current); sessionStorage.removeItem(storage.current); } catch { /* Optional browser draft. */ }
       setDraft(stored);
       setOriginal(stored);
       setRevision(record.revision);
@@ -271,7 +300,7 @@ export default function LectureEditor({ id }: { id: string }) {
           {mode === "edit" ? <fieldset className="lecture-editor-fields" disabled={saving}>
             <label className="lecture-title-label">강의 제목<input className="lecture-title-input" maxLength={120} required placeholder="강의 제목" value={draft.title} onChange={(event) => editDraft({ ...draft, title: event.target.value })} /></label>
             <label className="lecture-summary-label">강의 소개 <small>선택</small><textarea rows={2} maxLength={2000} placeholder="강의 목록에서 볼 짧은 메모" value={draft.description} onChange={(event) => editDraft({ ...draft, description: event.target.value })} /></label>
-            {draftSaved && shouldSaveDraft && <span className="lecture-draft-status" role="status">이 기기에 임시저장됨</span>}
+            {draftSaved && shouldSaveDraft && <span className="lecture-draft-status" role="status">{syncMessage || "이 기기에 임시저장됨"}</span>}
             <details className="lecture-capture">
               <summary>힌트 · 붙여넣기 및 AI 도구</summary>
               <p>필기는 본문에 바로 붙여넣을 수 있어요. 손그림은 필요한 줄에서 추가하세요.</p>

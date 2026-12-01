@@ -192,7 +192,11 @@ export default function StudyPanels({
           <strong>{search || (isExam && courseFilter) ? "조건에 맞는 기록이 없어요" : "저장한 " + itemName + " 기록이 없어요"}</strong>
           {!search && !courseFilter && <p>{isExam ? "시험 날짜와 그날 나온 문제를 한곳에 기록해 보세요." : "강의를 추가하면 시험을 강의별로 모아 볼 수 있어요."}</p>}
         </div>
-        : <div className="study-list">
+        : <div className={isExam ? "exam-browser" : ""}>
+          {isExam && <nav className="desktop-index" aria-label="시험 선택">{items.map(item =>
+            <button key={item.id} type="button" aria-pressed={examFocus === item.id}
+              onClick={() => setExamFocus(item.id)}>{item.title}</button>)}</nav>}
+          <div className="study-list">
           {items.map((item) => {
             const exam = "noteIds" in item ? item : null;
             const expanded = examFocus === item.id;
@@ -242,7 +246,7 @@ export default function StudyPanels({
               </div>}
             </article>;
           })}
-        </div>}
+        </div></div>}
       {review && <ExamReview exam={review} notes={noteById} close={() => setReview(null)} />}
       {message && <p className="study-message" role="status"><Check size={17} />{message}</p>}
 

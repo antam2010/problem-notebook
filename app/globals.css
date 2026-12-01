@@ -534,3 +534,36 @@ dialog p { margin: 10px 0 20px; overflow-wrap: anywhere; }
   .lecture-format { gap: 2px; }
   .lecture-writing-main .tiptap { padding: 12px; }
 }
+
+.mobile-start { margin-bottom: 16px; }
+.mobile-start a + a { margin-left: 8px; }
+@media (max-width: 720px) {
+  .mobile-start { display: block; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .mobile-start p { margin: 6px 0 12px; }
+  .mobile-start a + a { margin-left: 8px; }
+  .intro .overview, .intro p { display: none; }
+  .workspace .intro { margin-bottom: 12px; }
+}
+@media (min-width: 1100px) {
+  .workspace { max-width: 1680px; padding-inline: clamp(20px, 2vw, 36px); }
+  .study-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .note-workspace > .collection, .glossary-list { max-height: calc(100dvh - 180px); overflow-y: auto; }
+}
+.mobile-back { display: none; }
+@media (max-width: 720px) {
+  .note-workspace:not(.mobile-writing) > .editor, .note-workspace.mobile-writing > .collection { display: none; }
+  .note-workspace.mobile-writing > .editor { grid-row: auto; }
+  .mobile-back { display: inline-flex; justify-self: start; }
+}
+.desktop-index { display: none; }
+@media (min-width: 1100px) {
+  .problem-browser, .exam-browser { display: grid; grid-template-columns: minmax(120px, 24%) minmax(0, 1fr); gap: 12px; }
+  .desktop-index { display: grid; align-content: start; max-height: 60dvh; overflow: auto; gap: 4px; }
+  .desktop-index button { padding: 10px; text-align: left; border-radius: 8px; overflow-wrap: anywhere; }
+  .desktop-index button:hover, .desktop-index button[aria-pressed=true] { background: #fff0df; }
+  .problem-browser > .notes, .exam-browser > .study-list { max-height: 60dvh; overflow-y: auto; }
+  .exam-browser > .study-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .glossary-workspace:not(.mobile-writing) > .editor, .glossary-workspace.mobile-writing > .collection { display: none; }
+}

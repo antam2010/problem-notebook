@@ -107,3 +107,14 @@ export const sessions = pgTable("sessions", {
 }, (table) => [
   index("sessions_user").on(table.userId),
 ]);
+
+export const lectureDrafts = pgTable("lecture_drafts", {
+  owner: text("owner").notNull(),
+  id: text("id").notNull(),
+  slot: integer("slot").notNull(),
+  version: integer("version").notNull(),
+  revision: integer("revision"),
+  updated: bigint("updated", { mode: "number" }).notNull(),
+  title: text("title").notNull(),
+  payload: text("payload").notNull(),
+}, table => [primaryKey({ columns: [table.owner, table.id, table.slot] })]);
