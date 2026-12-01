@@ -17,7 +17,11 @@ const stroke = z.object({
 });
 
 export const blocksSchema = z.array(z.union([
-  z.object({ id, kind: z.enum(textKinds), text: z.string().max(blockTextLimit) }),
+  z.object({ id, kind: z.enum(textKinds), text: z.string().max(blockTextLimit), marks: z.array(z.object({
+    from: z.number().int().min(0).max(blockTextLimit),
+    to: z.number().int().min(1).max(blockTextLimit),
+    kind: z.enum(["bold", "underline"]),
+  })).max(blockTextLimit).optional() }),
   z.object({ id, kind: z.literal("drawing"), strokes: z.array(stroke).max(strokeLimit) }),
 ])).max(blockLimit).refine((blocks) => new Set(blocks.map((block) => block.id)).size === blocks.length);
 

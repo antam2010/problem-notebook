@@ -59,7 +59,7 @@ export default function ProblemEditor({
                 event.preventDefault();
                 onProblemChange(parsed.problem, parsed);
               }} />
-            <p className="blank-help">문장 속에 ()를 쓰면 순서대로 빈칸 답을 입력할 수 있어요.</p>
+            <details className="blank-help"><summary>힌트 · 빈칸 문제 작성</summary><p>문장 속에 ()를 쓰면 순서대로 빈칸 답을 입력할 수 있어요.</p></details>
           </div>
           {blanks ? <div className="blank-editor">
             <h3>빈칸별 답</h3>

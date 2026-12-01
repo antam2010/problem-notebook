@@ -503,3 +503,67 @@ dialog p { margin: 10px 0 20px; overflow-wrap: anywhere; }
 .login-card .primary { min-height: 46px; justify-content: center; }
 .sign-out { margin-left: auto; padding: 6px 4px; border: 0; background: none; color: var(--muted); font-size: .875rem; }
 .sign-out:hover { color: var(--accent-dark); }
+
+.lecture-page-edit .lecture-bar { max-width: 1360px; }
+.lecture-page-edit .lecture-sheet {
+  width: min(1360px, calc(100% - 32px));
+  max-width: none;
+  margin: 16px auto 32px;
+  padding: clamp(14px, 2vw, 28px);
+}
+.lecture-writing { display: grid; grid-template-columns: minmax(140px, 210px) minmax(0, 1fr); gap: 20px; }
+.lecture-writing-toc { position: sticky; top: 80px; align-self: start; max-height: 65dvh; overflow: auto; }
+.lecture-writing-toc button { display: block; text-align: left; padding: 8px 0; overflow-wrap: anywhere; }
+.lecture-format { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); padding: 5px; }
+.lecture-format button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px; border-radius: 6px; }
+.lecture-format button[aria-pressed="true"] { background: #fff1e4; color: var(--accent-dark); }
+.lecture-writing-main { min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+.lecture-writing-main .tiptap { min-height: 48dvh; padding: 16px; font-size: 1rem; line-height: 1.7; overflow-wrap: anywhere; outline-offset: -2px; }
+.lecture-writing-main .tiptap h2 { font-size: 1.3rem; font-weight: 700; }
+.lecture-writing-main .tiptap li { list-style: disc; margin-inline-start: 20px; }
+.lecture-writing-main .tiptap pre { overflow-x: auto; background: #f5f1ed; padding: 8px; }
+.lecture-drawing-node { margin-block: 12px; max-width: 640px; }
+.lecture-draft-status { color: var(--accent-dark); font-size: .875rem; }
+.lecture-resume { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lecture-versions button { margin: 4px; }
+
+@media (max-width: 720px) {
+  .lecture-page-edit .lecture-sheet { width: 100%; padding: 12px; margin-top: 0; border: 0; border-radius: 0; }
+  .lecture-writing { grid-template-columns: minmax(0, 1fr); }
+  .lecture-writing-toc { display: none; }
+  .lecture-format { gap: 2px; }
+  .lecture-writing-main .tiptap { padding: 12px; }
+}
+
+.mobile-start { margin-bottom: 16px; }
+.mobile-start a + a { margin-left: 8px; }
+@media (max-width: 720px) {
+  .mobile-start { display: block; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .mobile-start p { margin: 6px 0 12px; }
+  .mobile-start a + a { margin-left: 8px; }
+  .intro .overview, .intro p { display: none; }
+  .workspace .intro { margin-bottom: 12px; }
+}
+@media (min-width: 1100px) {
+  .workspace { max-width: 1680px; padding-inline: clamp(20px, 2vw, 36px); }
+  .study-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .note-workspace > .collection, .glossary-list { max-height: calc(100dvh - 180px); overflow-y: auto; }
+}
+.mobile-back { display: none; }
+@media (max-width: 720px) {
+  .note-workspace:not(.mobile-writing) > .editor, .note-workspace.mobile-writing > .collection { display: none; }
+  .note-workspace.mobile-writing > .editor { grid-row: auto; }
+  .mobile-back { display: inline-flex; justify-self: start; }
+}
+.desktop-index { display: none; }
+@media (min-width: 1100px) {
+  .problem-browser, .exam-browser { display: grid; grid-template-columns: minmax(120px, 24%) minmax(0, 1fr); gap: 12px; }
+  .desktop-index { display: grid; align-content: start; max-height: 60dvh; overflow: auto; gap: 4px; }
+  .desktop-index button { padding: 10px; text-align: left; border-radius: 8px; overflow-wrap: anywhere; }
+  .desktop-index button:hover, .desktop-index button[aria-pressed=true] { background: #fff0df; }
+  .problem-browser > .notes, .exam-browser > .study-list { max-height: 60dvh; overflow-y: auto; }
+  .exam-browser > .study-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .glossary-workspace:not(.mobile-writing) > .editor, .glossary-workspace.mobile-writing > .collection { display: none; }
+}
