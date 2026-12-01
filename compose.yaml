@@ -3,8 +3,7 @@ services:
     build: .
     environment:
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
-      NOTEBOOK_USER: "${NOTEBOOK_USER:-notebook}"
-      NOTEBOOK_PASSWORD: "${NOTEBOOK_PASSWORD:?Set NOTEBOOK_PASSWORD in .env}"
+      # 계정: docker compose exec notebook node scripts/create-user.mjs 이메일
       LITELLM_BASE_URL: "${LITELLM_BASE_URL:-}"
       LITELLM_MODEL: "${LITELLM_MODEL:-}"
       LITELLM_API_KEY: "${LITELLM_API_KEY:-}"

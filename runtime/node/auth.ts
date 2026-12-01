@@ -1,17 +1,33 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-import { headers } from "next/headers";
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
+import { cookies } from "next/headers";
+import { getDb } from "../../db/postgres";
+import { sessions, users } from "../../db/postgres/schema";
+import { sessionCookie, sessionSeconds } from "./cookie";
 
-export function validCredentials(authorization: string | null): boolean {
-  const password = process.env.NOTEBOOK_PASSWORD;
-  if (!password || !authorization) return false;
-  const match = /^Basic ([A-Za-z0-9+/]+=*)$/i.exec(authorization);
-  if (!match) return false;
-  const expected = (process.env.NOTEBOOK_USER || "notebook") + ":" + password;
-  const digest = (value: string | Buffer) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(expected), digest(Buffer.from(match[1], "base64")));
+// 토큰 원본은 브라우저 쿠키에만 있고, DB에는 SHA-256 값만 둔다.
+const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export async function createSession(userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  await getDb().insert(sessions).values({ tokenHash: digest(token), userId, expiresAt: Date.now() + sessionSeconds * 1000 });
+  return token;
+}
+
+export async function deleteSession(token: string) {
+  await getDb().delete(sessions).where(eq(sessions.tokenHash, digest(token)));
+}
+
+export async function currentSession() {
+  const token = (await cookies()).get(sessionCookie)?.value;
+  if (!token) return null;
+  const [row] = await getDb().select({ userId: users.id, email: users.email }).from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.tokenHash, digest(token)), gt(sessions.expiresAt, Date.now())));
+  return row ?? null;
 }
 
 export async function getNotebookUser() {
-  const requestHeaders = await headers();
-  return validCredentials(requestHeaders.get("authorization")) ? { userId: "owner" } : null;
+  const session = await currentSession();
+  return session ? { userId: session.userId } : null;
 }

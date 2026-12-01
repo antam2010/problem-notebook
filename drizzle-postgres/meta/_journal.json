@@ -15,6 +15,13 @@
       "when": 1796009472249,
       "tag": "0001_assistant_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796118501973,
+      "tag": "0002_dusty_hex",
+      "breakpoints": true
     }
   ]
 }

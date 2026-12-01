@@ -14,6 +14,8 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/drizzle-postgres ./drizzle-postgres
 COPY --from=build --chown=node:node /app/scripts/migrate-postgres.mjs ./scripts/migrate-postgres.mjs
+COPY --from=build --chown=node:node /app/scripts/create-user.mjs ./scripts/create-user.mjs
+COPY --from=build --chown=node:node /app/lib/password.ts ./lib/password.ts
 COPY --from=build --chown=node:node /app/node_modules/postgres ./node_modules/postgres
 COPY --from=build --chown=node:node /app/node_modules/drizzle-orm ./node_modules/drizzle-orm
 USER node

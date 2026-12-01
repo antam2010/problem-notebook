@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./study-assistant.css";
-import StudyAssistant from "./study-assistant";
-import { GlossaryProvider } from "./glossary";
+import AppShell from "./app-shell";
 
 export const metadata: Metadata = {
   title: "문제노트",
@@ -11,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="ko"><body><GlossaryProvider>{children}</GlossaryProvider><StudyAssistant /></body></html>;
+  return <html lang="ko"><body><AppShell>{children}</AppShell></body></html>;
 }

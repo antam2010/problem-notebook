@@ -4,6 +4,7 @@ import {
   BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { blankCount, blankLimit, fieldsSchema, hasAnswer, parseProblemPaste, titleOf, validAnswers, type Fields, type Note } from "./note";
 import { apiRequest, RequestError } from "./api-client";
 import ProblemEditor from "@/features/problems/problem-editor";
@@ -13,6 +14,7 @@ import { AssistantResume } from "./study-assistant";
 import { GlossaryPanel } from "./glossary";
 import StudyPanels from "./study-panels";
 import type { Course, Exam, Study } from "./study-model";
+import { canSignOut } from "@notebook-runtime/account";
 
 const emptyFields: Fields = { problem: "", answer: "", blankAnswers: [] };
 const navigation = [
@@ -26,6 +28,11 @@ type View = (typeof navigation)[number]["id"];
 const emptyStudy: Study = { courses: [], exams: [] };
 
 export default function Notebook() {
+  const router = useRouter();
+  async function signOut() {
+    await fetch("/api/session", { method: "DELETE" }).catch(() => null);
+    router.replace("/login");
+  }
   const [notes, setNotes] = useState<Note[]>([]);
   const [view, setView] = useState<View>("notes");
   const [study, setStudy] = useState<Study>(emptyStudy);
@@ -413,6 +420,7 @@ export default function Notebook() {
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- goHome이 일반 클릭을 그 자리에서 처리하고 수정키 클릭은 브라우저에 맡긴다 */}
             <a aria-label="문제노트 메인" className="topbar-title" href="/" onClick={goHome}><BookOpen size={18} /> 내 노트</a>
             <span className="private-label">개인 노트</span>
+            {canSignOut && <button className="sign-out" type="button" onClick={() => void signOut()}>로그아웃</button>}
             {view === "notes" && <button className="mobile-new primary" type="button" onClick={newNote} disabled={busy}><Plus size={17} /> 새 문제</button>}
           </div>
           {menu("mobile-menu")}

@@ -79,3 +79,22 @@ export const assistantDrafts = pgTable("assistant_drafts", {
   primaryKey({ columns: [table.owner, table.id] }),
   index("assistant_drafts_owner_updated").on(table.owner, table.updatedAt),
 ]);
+
+// 로그인 표는 Node 런타임 전용이다. Sites는 ChatGPT 인증을 쓰므로 db/schema.ts(D1)에는 두지 않는다.
+// users.id가 데이터 표의 owner 값이 된다. 첫 계정의 id는 로그인 도입 전 값인 "owner"다.
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
+  lockedUntil: bigint("locked_until", { mode: "number" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+});
+
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+}, (table) => [
+  index("sessions_user").on(table.userId),
+]);

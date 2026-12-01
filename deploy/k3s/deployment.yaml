@@ -48,22 +48,14 @@ spec:
           image: example.invalid/problem-notebook:unconfigured
           command: ["node", "server.js"]
           env:
+            # k8s는 HOSTNAME을 Pod 이름으로 넣는다. Next 서버가 모든 주소에서 듣도록 덮어쓴다.
+            - name: HOSTNAME
+              value: "0.0.0.0"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: problem-notebook
                   key: DATABASE_URL
-            - name: NOTEBOOK_USER
-              valueFrom:
-                secretKeyRef:
-                  name: problem-notebook
-                  key: NOTEBOOK_USER
-                  optional: true
-            - name: NOTEBOOK_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: problem-notebook
-                  key: NOTEBOOK_PASSWORD
             - name: LITELLM_BASE_URL
               valueFrom:
                 secretKeyRef:

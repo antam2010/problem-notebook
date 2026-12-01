@@ -3,6 +3,7 @@
 import { FolderOpen, Search } from "lucide-react";
 import type { Ref } from "react";
 import { hasAnswer, type Note } from "@/app/note";
+import { loginLink } from "@notebook-runtime/account";
 import ProblemCard, { type ExamAppearance } from "./problem-card";
 
 export type ProblemFilter = "all" | "solved" | "pending";
@@ -68,7 +69,7 @@ export default function ProblemList({
       {loading ? <div className="empty" role="status">문제를 불러오는 중입니다.</div>
         : loadError ? <div className="empty" role="status">
             <p>{loadError}</p>
-            {loginRequired ? <a className="secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top">ChatGPT로 로그인</a>
+            {loginRequired ? <a className="secondary" href={loginLink.href} target="_top">{loginLink.label}</a>
               : <button className="secondary" type="button" onClick={onRetry}>다시 불러오기</button>}
           </div>
         : visibleNotes.length ? <div className="notes">{visibleNotes.map((note) => (

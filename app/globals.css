@@ -482,3 +482,14 @@ dialog p { margin: 10px 0 20px; overflow-wrap: anywhere; }
 .lecture-toc ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 20px; }
 .lecture-toc li a { color: var(--accent-dark); overflow-wrap: anywhere; }
 .lecture-content h2[id] { scroll-margin-top: 20px; }
+
+.login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.login-card { width: min(100%, 360px); display: grid; gap: 14px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.login-card h1 { display: flex; align-items: center; gap: 8px; font-size: 1.25rem; }
+.login-card h1 svg { color: var(--accent); }
+.login-card label { display: grid; gap: 6px; font-weight: 650; font-size: .9rem; }
+.login-card input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font-weight: 400; }
+.login-card p { color: var(--accent-dark); font-size: .9rem; line-height: 1.5; }
+.login-card .primary { min-height: 46px; justify-content: center; }
+.sign-out { margin-left: auto; padding: 6px 4px; border: 0; background: none; color: var(--muted); font-size: .875rem; }
+.sign-out:hover { color: var(--accent-dark); }
