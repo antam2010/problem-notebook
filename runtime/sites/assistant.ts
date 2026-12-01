@@ -17,4 +17,5 @@ export const { GET, POST } = assistantHandlers({
   generate: async (draft) => previewProposal(draft.source, draft.messages.at(-1)?.content ?? "", draft.proposal),
   schedule: (task) => task(),
   mode: () => ({ ai: false, vision: false }),
+  available: async () => false,
 });

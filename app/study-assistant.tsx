@@ -47,6 +47,7 @@ export default function StudyAssistant() {
   const [exams, setExams] = useState<Study["exams"]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
   const [mode, setMode] = useState({ ai: false, vision: false });
+  const [aiDown, setAiDown] = useState(false);
   const [command, setCommand] = useState("");
   const [tab, setTab] = useState<"chat" | "draft">("chat");
   const [status, setStatus] = useState("");
@@ -155,6 +156,18 @@ export default function StudyAssistant() {
     const timer = window.setInterval(() => void poll(), 2300);
     return () => { current = false; window.clearInterval(timer); };
   }, [opened, draft]);
+
+  // AI 서버에 연결할 수 없으면 AI 요청만 막는다. 원문 저장과 초안 수정·저장은 그대로 된다.
+  useEffect(() => {
+    if (!opened) return;
+    let current = true;
+    const check = () => void apiRequest<{ ai: boolean; up: boolean }>("assistant?status")
+      .then(({ ai, up }) => { if (current) setAiDown(ai && !up); })
+      .catch(() => {});
+    check();
+    const timer = window.setInterval(check, 60_000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [opened]);
 
   function edit(patch: Partial<Draft>) {
     if (!draft) return;
@@ -280,7 +293,7 @@ export default function StudyAssistant() {
         <header className="sheep-header">
           <div className="sheep-header-title">
             <img src="/study-sheep.webp" alt="" width={42} height={42} />
-            <div><h2 id={headingId}>AI 학습 도우미</h2><small>{mode.ai ? "로컬 LLM" : "기본 정리 모드"}</small></div>
+            <div><h2 id={headingId}>AI 학습 도우미</h2><small>{mode.ai ? aiDown ? "AI 꺼짐" : "로컬 LLM" : "기본 정리 모드"}</small></div>
           </div>
           <div className="sheep-header-actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => void startNew()}><Plus size={16} />새 대화</button>
@@ -300,9 +313,10 @@ export default function StudyAssistant() {
         </div>
         {(status || error || draft?.job?.error || pending(draft)) && <div className="sheep-status" role={error ? "alert" : "status"}>
           {error || draft?.job?.error || (pending(draft) ? "초안 만드는 중이에요. 패널을 닫아도 작업을 이어갈 수 있어요." : status)}
-          {draft?.job?.state === "failed" && <button className="secondary" type="button" disabled={busy}
+          {draft?.job?.state === "failed" && <button className="secondary" type="button" disabled={busy || aiDown}
             onClick={() => void submit("resume")}>다시 시도</button>}
         </div>}
+        {aiDown && <div className="sheep-status" role="status">AI 서버에 연결할 수 없어 AI 요청을 막았어요. 원문 저장과 초안 수정·저장은 할 수 있고, 1분마다 다시 확인해요.</div>}
         {!draft && !busy && error && <button className="secondary sheep-retry" type="button" onClick={() => void open()}>다시 불러오기</button>}
         {draft && <div className="sheep-columns" data-tab={tab}>
           <section className="sheep-body sheep-chat" aria-label="원문과 대화">
@@ -336,8 +350,8 @@ export default function StudyAssistant() {
                 <span>{item.role === "user" ? "나" : "양 도우미"}</span><p>{item.content}</p>
               </div>)}
             </div>
-            <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (!locked && command.trim()) void submit("send"); }}>
-              <fieldset disabled={locked}>
+            <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (!locked && !aiDown && command.trim()) void submit("send"); }}>
+              <fieldset disabled={locked || aiDown}>
                 <label htmlFor={commandId}>요청</label>
                 <div className="sheep-examples">{suggestions.map((item) => <button type="button" key={item} onClick={() => setCommand(item)}>{item}</button>)}
                   {!mode.ai && <button type="button" onClick={() => setExampleOpen(!exampleOpen)}>예시</button>}</div>

@@ -26,6 +26,23 @@ function dateContext(text: string, now: Date) {
   return { calendar, dates };
 }
 
+const chatEndpoint = (url: string) => url.endsWith("/v1") ? url + "/chat/completions" : url + "/v1/chat/completions";
+const requestHeaders = (key?: string) => ({ "Content-Type": "application/json", ...(key && { Authorization: "Bearer " + key }) });
+
+// 중계 서버만 켜져 있고 모델 서버는 꺼져 있을 수 있어, 답 1토큰을 요청해 모델까지 확인한다.
+export async function checkModel({ url, model, key }: ModelConfig, send: typeof fetch = fetch) {
+  if (!url || !model) return false;
+  try {
+    const response = await send(chatEndpoint(url), {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(10_000), headers: requestHeaders(key),
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "ping" }], max_tokens: 1 }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 // send는 시험에서 가짜 모델을 넣을 때만 바꾼다.
 export async function generateDraft(draft: Draft, config: ModelConfig, send: typeof fetch = fetch) {
   const command = draft.messages.at(-1)?.content ?? "";
@@ -50,11 +67,10 @@ export async function generateDraft(draft: Draft, config: ModelConfig, send: typ
     proposal: z.object(Object.fromEntries(chosen.map((part) => [part.key, part.output]))),
   }));
   delete schema.$schema;
-  const endpoint = url.endsWith("/v1") ? url + "/chat/completions" : url + "/v1/chat/completions";
   // @MX:NOTE: [AUTO] 작업 하나에 모델 호출은 한 번이다. run()의 4분 lease는 150초 제한 한 번을 전제로 한다.
-  const response = await send(endpoint, {
+  const response = await send(chatEndpoint(url), {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(150_000),
-    headers: { "Content-Type": "application/json", ...(key && { Authorization: "Bearer " + key }) },
+    headers: requestHeaders(key),
     body: JSON.stringify({ model: draft.image && vision ? vision : model, messages, temperature: 0.2, litellm_session_id: draft.id,
       response_format: { type: "json_schema", json_schema: { name: "study_draft", strict: true, schema } } }),
   });

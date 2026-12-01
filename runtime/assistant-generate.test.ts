@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyDraft, previewProposal, type Draft, type Proposal } from "../app/assistant-model";
 import { modules } from "../app/assistant-modules";
-import { generateDraft } from "./assistant-generate";
+import { checkModel, generateDraft } from "./assistant-generate";
 
 // 가짜 모델(send)을 넣어 도우미 초안 만들기를 확인한다. 실제 네트워크 호출은 없다.
 const id = "11111111-1111-4111-8111-111111111111";
@@ -41,6 +41,22 @@ const termAnswer = { reply: "정리했어요", proposal: { terms: [{ word: "광�
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("checkModel", () => {
+  it("답 1토큰만 요청해 모델까지 확인하고, 성공 상태면 켜짐이다", async () => {
+    const { send, calls } = fakeModel(termAnswer);
+
+    expect(await checkModel({ ...config, key: "test-key" }, send)).toBe(true);
+    expect(calls[0].url).toBe("http://model.test/v1/chat/completions");
+    expect(calls[0].headers.Authorization).toBe("Bearer test-key");
+    expect(calls[0].body).toMatchObject({ model: "study-model", max_tokens: 1 });
+  });
+
+  it("실패 상태나 연결 오류는 꺼짐이다", async () => {
+    expect(await checkModel(config, fakeModel(termAnswer, 503).send)).toBe(false);
+    expect(await checkModel(config, async () => { throw new TypeError("fetch failed"); })).toBe(false);
+  });
 });
 
 describe("generateDraft", () => {

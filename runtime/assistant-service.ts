@@ -11,6 +11,8 @@ type Dependencies = {
   generate: (draft: Draft) => Promise<Result>;
   schedule: (task: () => Promise<void>) => Promise<void> | void;
   mode: () => { ai: boolean; vision: boolean };
+  // AI 설정이 있을 때만 부른다. 모델까지 응답하는지 확인한다.
+  available: () => Promise<boolean>;
 };
 
 const invalid = (error = "입력 내용과 글자 수를 확인해 주세요.") => respond({ error }, 400);
@@ -42,8 +44,13 @@ export function assistantHandlers(deps: Dependencies) {
   async function GET(request: Request) {
     const user = await deps.user();
     if (!user) return unauthorized();
+    const { searchParams } = new URL(request.url);
+    if (searchParams.has("status")) {
+      const { ai } = deps.mode();
+      return respond({ ai, up: ai && await deps.available() });
+    }
     const store = deps.store();
-    const id = new URL(request.url).searchParams.get("id");
+    const id = searchParams.get("id");
     if (!id) return respond({ drafts: await store.list(user.userId), ...deps.mode() });
     if (!idSchema.safeParse(id).success) return invalid();
     const draft = await store.get(user.userId, id);
