@@ -95,7 +95,10 @@ export const modules = {
       // 지금 초안에 없는 새 문장만 다듬는다. 원문에서 따라온 목록 번호를 떼고, 띄어 쓴 ( )는 앱의 빈칸 표기 ()로 붙인다.
       const tidy = (text: string) => known.has(problemKey(text)) ? text
         : text.replace(/^\d+[.)](?!\d)\s*/, "").replace(/\(\s+\)/g, "()") || text;
-      const parsed = z.array(fieldsSchema).max(30).parse(raw).map((item) => settleAnswers({ ...item, problem: tidy(item.problem) }));
+      // 모델이 덤으로 붙인 빈 항목(담긴 내용 없음)은 버린다.
+      const filled = Array.isArray(raw) ? raw.filter((item) =>
+        [item?.problem, item?.answer, ...[item?.blankAnswers].flat()].some((value) => String(value ?? "").trim())) : raw;
+      const parsed = z.array(fieldsSchema).max(30).parse(filled).map((item) => settleAnswers({ ...item, problem: tidy(item.problem) }));
       if (!parsed.every(validAnswers)) throw new Error("빈칸 수와 답 개수를 맞춰 주세요.");
       return { problems: parsed.map((problem) => {
         const previous = problems.find((entry) => problemKey(entry.problem) === problemKey(problem.problem));
@@ -107,7 +110,7 @@ export const modules = {
     key: "exam",
     keywords: ["시험", "중간고사", "기말고사", "모의고사", "출제"],
     example: "시험에 문제 연결",
-    prompt: "exam: do not guess test names or dates. Use the explicit current date for relative dates and request clarification if the exam is ambiguous. Write the exam date as YYYY-MM-DD. Use null when there is no exam.",
+    prompt: "exam: do not guess test names or dates. Use the explicit current date for relative dates and request clarification if the exam is ambiguous. Write the exam date as YYYY-MM-DD. Use null when there is no exam. Take relative dates from the calendar list. If a relative date is listed in dates, use that value.",
     output: z.object({ title: z.string(), date: z.string() }).nullable(),
     input: ({ exam }) => exam && { title: exam.title, date: exam.date },
     apply: (raw, { exam }) => {

@@ -91,6 +91,46 @@ describe("generateDraft", () => {
     ]);
   });
 
+  it("시험 칸을 고르면 서울 기준 오늘부터 15일의 주 표시 달력을 함께 보낸다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T20:00:00Z")); // 서울은 2026-12-02(수)
+    const { send, calls } = fakeModel({ reply: "ok", proposal: { problems: [], exam: null } });
+
+    await generateDraft(draftWith("시험 일정 정리"), config, send);
+
+    const { calendar } = JSON.parse(String(calls[0].body.messages.at(-1)?.content)) as { calendar: string[] };
+    expect(calendar).toHaveLength(15);
+    expect(calendar.slice(0, 6)).toEqual([
+      "2026-12-02 이번 주 수요일", "2026-12-03 이번 주 목요일", "2026-12-04 이번 주 금요일",
+      "2026-12-05 이번 주 토요일", "2026-12-06 이번 주 일요일", "2026-12-07 다음 주 월요일",
+    ]);
+    expect(calendar.at(-1)).toBe("2026-12-16 다다음 주 수요일");
+  });
+
+  it("원문과 요청의 상대 날짜 표현은 서울 기준으로 계산해 함께 보낸다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T20:00:00Z")); // 서울은 2026-12-02(수)
+    const source = "이번 주 월요일에 낸 과제, 이번주 금요일 쪽지시험, 다다음 주 화요일 발표. 국내일정은 제외";
+    const { send, calls } = fakeModel({ reply: "ok", proposal: { problems: [], exam: null } });
+
+    await generateDraft(draftWith("모레 시험 문제 정리", {}, { source }), config, send);
+
+    expect(JSON.parse(String(calls[0].body.messages.at(-1)?.content)).dates).toEqual({
+      "이번 주 월요일": "2026-11-30", "이번주 금요일": "2026-12-04", "다다음 주 화요일": "2026-12-15", 모레: "2026-12-04",
+    });
+  });
+
+  it("문제 칸: 내용이 하나도 없는 항목은 버린다", async () => {
+    const { send } = fakeModel({ reply: "ok", proposal: { problems: [
+      { problem: "수도는?", answer: "서울", blankAnswers: [] },
+      { problem: "", answer: " ", blankAnswers: [""] },
+    ] } });
+
+    const { proposal } = await generateDraft(draftWith("문제 정리"), config, send);
+
+    expect(proposal.problems.map((item) => item.problem)).toEqual(["수도는?"]);
+  });
+
   it.each(["http://model.test", "http://model.test/v1"])("주소 %s는 /v1/chat/completions로 보낸다", async (url) => {
     const { send, calls } = fakeModel(termAnswer);
 
