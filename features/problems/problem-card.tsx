@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarDays, Check, ChevronDown, CircleHelp, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Brackets, CalendarDays, Check, ChevronDown, CircleHelp, FileText, Plus, X } from "lucide-react";
 import { LinkedTerms } from "@/app/glossary";
 import { blankCount, hasAnswer, titleOf, type Note } from "@/app/note";
 import { examDate, type Exam } from "@/app/study-model";
+import ProblemMenu from "./problem-menu";
 
 export type ExamAppearance = { exam: Exam; number: number };
 
@@ -13,6 +14,8 @@ type Props = {
   expanded: boolean;
   busy: boolean;
   example?: boolean;
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
   onEdit: (note: Note) => void;
   onDelete: (note: Note) => void;
   onHideSample: () => void;
@@ -24,34 +27,41 @@ const dateFormat = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "medium", timeZone: "Asia/Seoul",
 });
 
+// 썸네일 색 번호(0~5, globals.css의 .problem-card[data-tone]). id만으로 정해서 같은 문제는 늘 같은 색이고,
+// 서버와 브라우저에서도 같은 값이 나온다.
+function toneOf(id: string) {
+  let hash = 0;
+  for (let index = 0; index < id.length; index++) hash = (hash * 31 + id.charCodeAt(index)) >>> 0;
+  return hash % 6;
+}
+
 export default function ProblemCard({
-  note, history, expanded, busy, example = false, onEdit, onDelete, onHideSample, onOpenExam, onToggleAnswer,
+  note, history, expanded, busy, example = false, menuOpen, onMenuOpenChange, onEdit, onDelete, onHideSample, onOpenExam, onToggleAnswer,
 }: Props) {
   const answered = hasAnswer(note);
+  const blanks = blankCount(note.problem);
+  const title = titleOf(note);
   return (
-    <article className="note-card" id={"note-" + note.id} tabIndex={-1}>
-      <div className="note-top">
-        <div className="note-meta">
-          {blankCount(note.problem) > 0 && <span className="subject">빈칸 문제</span>}
+    <article className="problem-card" id={"note-" + note.id} tabIndex={-1} data-tone={toneOf(note.id)}>
+      <header className="problem-card-head">
+        <span className="problem-thumb" aria-hidden="true">{blanks > 0 ? <Brackets size={20} /> : <FileText size={20} />}</span>
+        <div className="problem-card-tags">
+          {blanks > 0 && <span className="subject">빈칸 문제</span>}
           <span className="note-status" data-solved={answered}>
             {answered ? <Check size={14} /> : <CircleHelp size={14} />}
             {answered ? "답 있음" : "답 없음"}
           </span>
           {example && <span className="sample-label">예시</span>}
         </div>
-        <div className="note-actions">
-          {example ? (
-            <button type="button" className="icon-button" aria-label="예시 숨기기" title="예시 숨기기" onClick={onHideSample}><X size={16} /></button>
-          ) : (
-            <>
-              <button type="button" className="icon-button" aria-label="문제 수정" title="문제 수정" onClick={() => onEdit(note)} disabled={busy}><Pencil size={16} /></button>
-              <button type="button" className="icon-button danger" aria-label="문제 삭제" title="문제 삭제" onClick={() => onDelete(note)} disabled={busy}><Trash2 size={16} /></button>
-            </>
-          )}
-        </div>
-      </div>
-      <h3><LinkedTerms text={titleOf(note)} /></h3>
-      <p className="note-problem"><LinkedTerms text={note.problem} /></p>
+        {example ? (
+          <button type="button" className="icon-button" aria-label="예시 숨기기" title="예시 숨기기" onClick={onHideSample}><X size={16} /></button>
+        ) : (
+          <ProblemMenu open={menuOpen} busy={busy} onOpenChange={onMenuOpenChange} onEdit={() => onEdit(note)} onDelete={() => onDelete(note)} />
+        )}
+      </header>
+      <h3><LinkedTerms text={title} /></h3>
+      {/* 한 줄짜리 짧은 문제는 제목과 본문이 같으므로 본문을 다시 쓰지 않는다. 본문은 자르지 않는다. */}
+      {note.problem.trim() !== title.trim() && <p className="problem-card-text"><LinkedTerms text={note.problem} /></p>}
       {history.length > 0 && <details className="exam-history">
         <summary><CalendarDays size={16} /> 출제 이력 <span>{history.length}회</span><ChevronDown size={16} /></summary>
         <ul>{history.map(({ exam, number }) => <li key={exam.id}>
@@ -62,7 +72,7 @@ export default function ProblemCard({
           </button>
         </li>)}</ul>
       </details>}
-      <div className="note-bottom">
+      <div className="problem-card-foot">
         {answered || note.solution ? (
           <button className="reveal" type="button" aria-expanded={expanded} aria-controls={'solution-' + note.id} onClick={() => onToggleAnswer(note.id)}>
             <ChevronDown size={16} className={expanded ? "rotated" : ""} />
@@ -76,7 +86,7 @@ export default function ProblemCard({
       {(answered || note.solution) && <div className="solution" id={'solution-' + note.id} hidden={!expanded}>
         {answered && <>
           <h4>답</h4>
-          {blankCount(note.problem) ? <ol className="answer-list">{note.blankAnswers.map((answer, index) =>
+          {blanks ? <ol className="answer-list">{note.blankAnswers.map((answer, index) =>
             <li key={index}><LinkedTerms text={answer || "미입력"} /></li>)}</ol>
             : <p><LinkedTerms text={note.answer} /></p>}
         </>}
