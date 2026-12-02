@@ -2,10 +2,18 @@
 
 import { BookOpen } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+
+// 서버가 내려 준 HTML은 화면 스크립트가 연결되기 전에도 제출할 수 있는 모양이다.
+// 이때 브라우저 기본 동작(GET)이 쓰이면 이메일과 비밀번호가 주소창과 방문 기록에 남는다.
+// 그래서 폼은 method="post"로 두고, 연결되기 전에는 버튼을 막는다(입력칸에서 Enter를 눌러도 제출되지 않는다).
+// 서버 HTML에서는 false, 브라우저에서 연결된 뒤에는 true가 된다.
+const subscribe = () => () => undefined;
+const useConnected = () => useSyncExternalStore(subscribe, () => true, () => false);
 
 export default function LoginPage() {
   const router = useRouter();
+  const connected = useConnected();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -30,12 +38,12 @@ export default function LoginPage() {
 
   return (
     <main className="login">
-      <form className="login-card" onSubmit={submit}>
+      <form className="login-card" method="post" onSubmit={submit}>
         <h1><BookOpen size={22} aria-hidden="true" /> 문제노트</h1>
         <label>이메일<input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
         <label>비밀번호<input name="password" type="password" autoComplete="current-password" required maxLength={200} /></label>
         {error && <p role="alert">{error}</p>}
-        <button className="primary" type="submit" disabled={busy}>로그인</button>
+        <button className="primary" type="submit" disabled={busy || !connected}>로그인</button>
       </form>
     </main>
   );
