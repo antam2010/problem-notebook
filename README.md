@@ -54,6 +54,19 @@ DB는 둘 중 하나를 고릅니다. `.env`의 `COMPOSE_PROFILES`가 정합니�
 - `COMPOSE_PROFILES`를 비웠는데도 내장 DB가 뜨면 셸에 `COMPOSE_PROFILES`가 남아 있는지 확인합니다.
 - `.env`에 AI 설정(`LITELLM_*`)이 있으면 컨테이너로 그대로 전달됩니다. 컨테이너 안의 `127.0.0.1`은 컨테이너 자신이므로, 내 PC에서 도는 LiteLLM은 `host.docker.internal`로 적습니다. 닿지 않는 주소를 두면 도우미가 "AI 꺼짐"으로 AI 요청을 막습니다.
 
+### 코드를 고치면서 보기 (compose watch)
+
+`compose.dev.yaml`을 `compose.yaml` 위에 덮어쓰면 앱이 `next dev`로 떠서, 고친 파일이 바로 화면에 반영됩니다. 운영용 `Dockerfile`은 쓰지 않고, 의존성만 설치한 개발용 이미지를 따로 만듭니다.
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up --watch
+```
+
+- `--watch`는 `-d`와 함께 쓸 수 없어서 터미널 하나를 계속 씁니다. 백그라운드로 띄우려면 `docker compose -f compose.yaml -f compose.dev.yaml up -d`로 띄운 뒤, 다른 터미널에서 `docker compose -f compose.yaml -f compose.dev.yaml watch --no-up`을 실행합니다.
+- `.env`에 `COMPOSE_FILE=compose.yaml:compose.dev.yaml`을 두면 `-f` 없이 `docker compose up --watch`만 써도 됩니다. 이 경우 같은 폴더의 모든 `docker compose` 명령이 개발용 설정을 함께 씁니다.
+- `app/`, `components/`, `features/`, `hooks/`, `lib/`, `runtime/`, `db/`, `public/`의 파일은 컨테이너로 복사만 하고 `next dev`가 알아서 반영합니다. `next.config.ts`, `proxy.ts`, `tsconfig.json`, `postcss.config.mjs`, `drizzle-postgres/`가 바뀌면 컨테이너를 다시 시작하고(시작할 때 마이그레이션도 다시 적용합니다), `package.json`과 `package-lock.json`이 바뀌면 개발용 이미지를 다시 빌드합니다.
+- DB는 위의 두 방식을 그대로 씁니다. 개발 서버가 만드는 `AGENTS.md` 같은 파일은 컨테이너 안에만 생겨서 저장소 폴더에는 남지 않습니다.
+
 Node.js를 직접 실행할 때는 Node.js 24.7 이상이 필요합니다. 연결 가능한 개발용 PostgreSQL의 주소를 `DATABASE_URL`에 넣고 셸에 내보낸 뒤 `npm run db:migrate`, `node scripts/create-user.mjs you@example.com`, `npm run dev:node`를 차례로 실행합니다. PostgreSQL 스키마는 `db/postgres/schema.ts`에 있고, `npm run db:generate:postgres`로 변경분을 생성합니다.
 
 ### PostgreSQL 18로 옮기기 (기존 17 볼륨이 있을 때)

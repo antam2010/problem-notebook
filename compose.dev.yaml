@@ -1,0 +1,38 @@
+# 코드를 고치면서 볼 때 쓰는 개발용 덮어쓰기 설정이다(로컬 전용). compose.yaml과 함께 쓴다.
+#   docker compose -f compose.yaml -f compose.dev.yaml up --watch
+# .env에 COMPOSE_FILE=compose.yaml:compose.dev.yaml 을 두면 -f 없이 docker compose up --watch 만 써도 된다.
+# 운영 이미지(Dockerfile)는 건드리지 않는다. 의존성만 설치한 개발용 이미지를 따로 만들고 next dev를 돌린다.
+services:
+  notebook:
+    build:
+      context: .
+      # 운영 Dockerfile의 앞부분(의존성 설치)과 같은 순서라서 이미지 층을 재사용한다.
+      dockerfile_inline: |
+        FROM node:24-bookworm-slim
+        WORKDIR /app
+        ENV NEXT_TELEMETRY_DISABLED=1
+        COPY package.json package-lock.json .npmrc ./
+        RUN npm ci --no-audit --no-fund
+        COPY . .
+    # 시작할 때 마이그레이션을 먼저 적용하고 개발 서버를 띄운다.
+    command: ["sh", "-c", "node scripts/migrate-postgres.mjs && exec node_modules/.bin/next dev -H 0.0.0.0 -p 3000"]
+    develop:
+      watch:
+        # 고친 코드는 컨테이너로 복사만 한다. next dev가 바뀐 파일을 알아채서 화면에 반영한다.
+        - { action: sync, path: ./app, target: /app/app }
+        - { action: sync, path: ./components, target: /app/components }
+        - { action: sync, path: ./features, target: /app/features }
+        - { action: sync, path: ./hooks, target: /app/hooks }
+        - { action: sync, path: ./lib, target: /app/lib }
+        - { action: sync, path: ./runtime, target: /app/runtime }
+        - { action: sync, path: ./db, target: /app/db }
+        - { action: sync, path: ./public, target: /app/public }
+        # 설정과 마이그레이션은 복사한 뒤 컨테이너를 다시 시작한다(시작할 때 마이그레이션도 다시 적용된다).
+        - { action: sync+restart, path: ./next.config.ts, target: /app/next.config.ts }
+        - { action: sync+restart, path: ./proxy.ts, target: /app/proxy.ts }
+        - { action: sync+restart, path: ./tsconfig.json, target: /app/tsconfig.json }
+        - { action: sync+restart, path: ./postcss.config.mjs, target: /app/postcss.config.mjs }
+        - { action: sync+restart, path: ./drizzle-postgres, target: /app/drizzle-postgres }
+        # 패키지가 바뀌면 개발용 이미지를 다시 빌드한다.
+        - { action: rebuild, path: ./package.json }
+        - { action: rebuild, path: ./package-lock.json }
