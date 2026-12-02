@@ -6,11 +6,13 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { blankCount, blankLimit, fieldsSchema, hasAnswer, parseProblemPaste, titleOf, validAnswers, type Fields, type Note } from "./note";
+import { blankCount, blankLimit, fieldsSchema, parseProblemPaste, titleOf, validAnswers, type Fields, type Note } from "./note";
 import { apiRequest, RequestError } from "./api-client";
 import ProblemEditor from "@/features/problems/problem-editor";
-import ProblemList, { problemFilters, type ProblemFilter } from "@/features/problems/problem-list";
+import EditorPanel from "@/features/problems/editor-panel";
+import ProblemList, { type ProblemFilter } from "@/features/problems/problem-list";
 import type { ExamAppearance } from "@/features/problems/problem-card";
+import MobileTabBar from "@/features/shell/mobile-tab-bar";
 import { AssistantResume } from "./study-assistant";
 import { GlossaryPanel } from "./glossary";
 import StudyPanels from "./study-panels";
@@ -39,7 +41,8 @@ export default function Notebook() {
     router.replace("/login");
   }
   const [notes, setNotes] = useState<Note[]>([]);
-  const [mobileWriting, setMobileWriting] = useState(false);
+  // 문제 편집 패널이 열려 있는지. 작성 중인 내용(fields, editing 등)은 따로 있어서 패널을 닫아도 남는다.
+  const [editorOpen, setEditorOpen] = useState(false);
   const [view, setView] = useState<View>("notes");
   // 앱 안에서 화면을 옮긴 뒤에는 모바일 첫 화면이 새 메모로 넘기지 않는다.
   const [movedInApp, setMovedInApp] = useState(false);
@@ -67,7 +70,6 @@ export default function Notebook() {
   const [sampleVisible, setSampleVisible] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<Note | null>(null);
   const problemField = useRef<HTMLTextAreaElement>(null);
-  const editor = useRef<HTMLElement>(null);
   const listSection = useRef<HTMLElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const pendingRequest = useRef(false);
@@ -214,7 +216,7 @@ export default function Notebook() {
   function openNote(id: string) {
     setFilter("all");
     setQuery("");
-    setMobileWriting(false);
+    setEditorOpen(false);
     setNoteFocus(id);
     navigate("notes");
   }
@@ -270,19 +272,14 @@ export default function Notebook() {
     });
   }
 
-  const solved = notes.filter(hasAnswer).length;
-  const counts = { all: notes.length, solved, pending: notes.length - solved };
-
+  // 편집 패널을 연다. 패널이 열린 뒤 문제 입력칸에 포커스를 주는 것은 EditorPanel이 맡는다.
   function focusEditor() {
-    setMobileWriting(true);
-    requestAnimationFrame(() => {
-      editor.current?.scrollIntoView({ block: "nearest" });
-      problemField.current?.focus({ preventScroll: true });
-    });
+    setEditorOpen(true);
   }
 
+  // 작성 중인 내용을 모두 비우고 편집 패널도 닫는다.
   function resetEditor() {
-    setMobileWriting(false);
+    setEditorOpen(false);
     setFields(emptyFields);
     setEditing(null);
     setMetadataOpen(false);
@@ -432,52 +429,47 @@ export default function Notebook() {
         <a aria-label="문제노트 메인" className="brand" href="/" onClick={goHome}><span className="brand-icon"><BookOpen size={23} /></span><span>문제노트</span></a>
         {menu("side-nav")}
         {view === "notes" && <button className="side-new" type="button" onClick={newNote} disabled={busy}><Plus size={19} /> 새 문제</button>}
+        <div className="side-foot">
+          <span className="side-label">개인 노트</span>
+          {canSignOut && <button className="side-sign-out" type="button" onClick={() => void signOut()}>로그아웃</button>}
+        </div>
       </aside>
       <main>
-        <header className="topbar">
-          <div className="topbar-inner">
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- goHome이 일반 클릭을 그 자리에서 처리하고 수정키 클릭은 브라우저에 맡긴다 */}
-            <a aria-label="문제노트 메인" className="topbar-title" href="/" onClick={goHome}><BookOpen size={18} /> 내 노트</a>
-            <span className="private-label">개인 노트</span>
-            {canSignOut && <button className="sign-out" type="button" onClick={() => void signOut()}>로그아웃</button>}
-            {view === "notes" && <button className="mobile-new primary" type="button" onClick={newNote} disabled={busy}><Plus size={17} /> 새 문제</button>}
-          </div>
-          {menu("mobile-menu")}
-        </header>
         <div className="workspace">
-          {view === "notes" && !mobileWriting && <MobileStart autoOpen={!movedInApp} />}
-          <section className="intro" aria-labelledby="page-title">
-            <div>
-              <h1 id="page-title">{currentPage.title}</h1>
-              <p>{currentPage.description}</p>
-            </div>
-            {view === "notes" && <dl className="overview" aria-label="저장한 문제 현황">
-              {problemFilters.map(({ id, label }) => <div key={id}><dt>{id === "all" ? "전체 문제" : label}</dt><dd>{counts[id]}</dd></div>)}
-            </dl>}
-          </section>
+          {view === "notes" && !editorOpen && <MobileStart autoOpen={!movedInApp} />}
+          {/* 설명 문단은 860px 이하에서 CSS로 숨긴다. */}
+          <header className="page-header">
+            <h1>{currentPage.title}</h1>
+            <p>{currentPage.description}</p>
+          </header>
           {view === "notes" && <AssistantResume />}
           {view === "prompts" ? <PromptSettings /> : view === "glossary" ? <GlossaryPanel /> : view !== "notes" ? <StudyPanels key={view} view={view} study={study} notes={notes}
             loading={studyLoading} error={studyError} retry={() => { void refreshStudy(); void refresh(); }}
             courseFilter={courseFilter} setCourseFilter={setCourseFilter} examFocus={examFocus} setExamFocus={setExamFocus}
             openCourseExams={openCourseExams} openNote={openNote} addExamNote={addExamNote} onSaved={onStudySaved} onDeleted={onStudyDeleted} />
-          : <div className={"columns note-workspace" + (mobileWriting ? " mobile-writing" : "")}>
-            {mobileWriting && <button type="button" className="mobile-back secondary" onClick={() => setMobileWriting(false)}>문제 목록으로</button>}
+          : <div className="note-workspace">
             <ProblemList notes={notes} sectionRef={listSection} examHistory={examHistory} openNotes={openNotes}
               sampleVisible={sampleVisible} query={query} filter={filter} loading={loading} loadError={loadError}
               loginRequired={loginRequired} busy={busy} onQueryChange={setQuery} onFilterChange={setFilter}
               onRetry={() => void refresh()} onEdit={editNote} onDelete={confirmProblemDeletion}
               onHideSample={() => setSampleVisible(false)} onOpenExam={openExam} onToggleAnswer={toggleSolution} />
-            <ProblemEditor sectionRef={editor} problemRef={problemField} editing={!!editing} fields={fields}
-              busy={busy} disabled={busy || loading || loginRequired} formError={formError} reviewBlanks={reviewBlanks}
-              exams={study.exams} examSelection={examSelection} metadataOpen={metadataOpen}
-              onSave={save} onCancel={resetEditor} onApplyPaste={applyProblemPaste}
-              onProblemChange={changeProblem} onFieldsChange={setFields}
-              onConfirmBlanks={() => { setReviewBlanks(false); setFormError(""); }}
-              onMetadataToggle={setMetadataOpen}
-              onSelectExam={(id) => { setExamSelection(id); createId.current = ""; }} />
           </div>}
         </div>
       </main>
+      {/* 편집 패널은 화면을 옮겨도 그려 둔 채로 두고 문제 화면에서만 연다. 다른 화면으로 가면 닫히지만 작성 중인 내용은 남는다. */}
+      <EditorPanel open={editorOpen && view === "notes"} busy={busy} initialFocus={problemField} onClose={() => setEditorOpen(false)}>
+        <ProblemEditor sectionRef={null} problemRef={problemField} editing={!!editing} fields={fields}
+          busy={busy} disabled={busy || loading || loginRequired} formError={formError} reviewBlanks={reviewBlanks}
+          exams={study.exams} examSelection={examSelection} metadataOpen={metadataOpen}
+          onSave={save} onCancel={resetEditor} onApplyPaste={applyProblemPaste}
+          onProblemChange={changeProblem} onFieldsChange={setFields}
+          onConfirmBlanks={() => { setReviewBlanks(false); setFormError(""); }}
+          onMetadataToggle={setMetadataOpen}
+          onSelectExam={(id) => { setExamSelection(id); createId.current = ""; }} />
+      </EditorPanel>
+      {/* 새 문제 기록은 문제 화면으로 옮긴 뒤 위쪽 막대에 있던 '새 문제' 버튼처럼 newNote로 시작한다. */}
+      <MobileTabBar pages={pages} view={view} busy={busy} canSignOut={canSignOut} onNavigate={navigate}
+        onNewNote={() => { navigate("notes"); newNote(); }} onSignOut={() => void signOut()} />
       {message && <div className="toast" role="status"><FileText size={17} />{message}<button type="button" className="icon-button" aria-label="알림 닫기" onClick={() => setMessage("")}><X size={16} /></button></div>}
       <dialog ref={deleteDialog} onClose={() => setConfirmDelete(null)} onCancel={(event) => { if (busy) event.preventDefault(); }} aria-labelledby="delete-title">
         <h2 id="delete-title">문제를 삭제할까요?</h2>

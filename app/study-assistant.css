@@ -1,12 +1,15 @@
+/* 도우미 버튼의 높이와 화면 아래에서 띄운 거리. 아래쪽 거리는 화면 폭과 탭 막대에 따라 바뀌고,
+   같은 구석에 뜨는 알림(.toast)도 이 두 값으로 버튼 바로 위에 자리를 잡는다(이 파일 맨 끝). */
+:root { --launcher-h: 62px; --launcher-bottom: max(22px, env(safe-area-inset-bottom)); }
 .sheep-launcher {
   position: fixed;
   z-index: 4;
   right: max(24px, env(safe-area-inset-right));
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: var(--launcher-bottom);
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 62px;
+  min-height: var(--launcher-h);
   padding: 5px 17px 5px 7px;
   border: 1px solid #f0c5a6;
   border-radius: 36px;
@@ -113,7 +116,8 @@
 .sheep-result-detail { color: var(--muted); font-size: .875rem; line-height: 1.45; white-space: pre-wrap; }
 .sheep-status { padding: 11px 13px; margin-top: 10px; border-radius: 10px; background: var(--tint); color: #713513; line-height: 1.55; }
 @media (max-width: 550px) {
-  .sheep-launcher { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+  :root { --launcher-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .sheep-launcher { right: max(12px, env(safe-area-inset-right)); }
   .sheep-drawer { inset: auto 0 0; height: min(88dvh, 740px); width: 100%; border: 0; border-radius: 22px 22px 0 0; }
   .sheep-body { padding-inline: 15px; }
   body:has(.sheep-launcher) { padding-bottom: 70px; }
@@ -180,3 +184,18 @@
 .sheep-inline { flex-wrap: wrap; }
 .sheep-panel .sheep-camera { display: none; }
 @media (pointer: coarse) { .sheep-panel .sheep-camera { display: inline-flex; } }
+
+/* 860px 이하에서 하단 탭 막대(.tab-bar)가 있으면 도우미 버튼을 막대 위로 12px 띄워 올리고,
+   본문 끝이 막대와 버튼에 가리지 않게 아래 여백을 버튼 위쪽 끝까지 늘린다.
+   버튼 거리는 body에 정해 두어 버튼과 알림이 :root 값(550px 이하 값 포함) 대신 이 값을 물려받게 하고,
+   550px 이하 body:has(.sheep-launcher) 여백은 더 구체적인 선택자로 덮는다. */
+@media (max-width: 860px) {
+  body:has(.tab-bar) { --launcher-bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.tab-bar):has(.sheep-launcher) { padding-bottom: calc(var(--launcher-bottom) + var(--launcher-h)); }
+}
+
+/* 알림(.toast)은 도우미 버튼과 같은 오른쪽 아래 구석에 뜬다. 버튼이 있으면 겹친 채 z-index로 덮지 않고,
+   버튼 위쪽 끝에서 8px 위에 쌓아 서로 가리지 않게 한다. 버튼 거리(--launcher-bottom)를 그대로 쓰므로
+   화면 폭과 탭 막대에 따라 함께 움직인다. globals.css의 탭 막대용 .toast 규칙과 우선순위가 같고,
+   이 파일이 globals.css보다 늦게 로드되므로(app/layout.tsx의 import 순서) 이 규칙이 이긴다. */
+body:has(.sheep-launcher) .toast { bottom: calc(var(--launcher-bottom) + var(--launcher-h) + 8px); }
