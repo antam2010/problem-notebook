@@ -1,26 +1,38 @@
+# 로컬 개발용이다. 운영(미니서버)은 k3s(deploy/k3s/)로 배포하며 이 파일을 쓰지 않는다.
+# DB는 둘 중 하나를 고른다(.env.example 참고).
+#   - 내장 Postgres 컨테이너: .env에 COMPOSE_PROFILES=db 를 둔다.
+#   - 이미 있는 Postgres: COMPOSE_PROFILES를 비워 두고 DATABASE_URL을 그 주소로 둔다. 내장 DB는 뜨지 않는다.
 services:
   notebook:
     build: .
     environment:
-      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env (see .env.example)}"
       # 계정: docker compose exec notebook node scripts/create-user.mjs 이메일
       LITELLM_BASE_URL: "${LITELLM_BASE_URL:-}"
       LITELLM_MODEL: "${LITELLM_MODEL:-}"
       LITELLM_API_KEY: "${LITELLM_API_KEY:-}"
       LITELLM_VISION_MODEL: "${LITELLM_VISION_MODEL:-}"
+    # 도커 안에서 이 PC를 host.docker.internal로 부른다. 리눅스 도커 엔진에서도 같은 이름을 쓰려는 설정이다.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${NOTEBOOK_BIND:-127.0.0.1}:${NOTEBOOK_PORT:-8080}:3000"
     depends_on:
       db:
         condition: service_healthy
+        # db 프로필을 켜지 않으면 기다리지 않는다.
+        required: false
     restart: unless-stopped
 
   db:
+    # COMPOSE_PROFILES=db 일 때만 뜬다.
+    profiles: ["db"]
     image: postgres:18-bookworm
     environment:
       POSTGRES_DB: notebook
       POSTGRES_USER: notebook
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      # db 프로필을 켤 때만 쓰는 값이다. 비어 있으면 Postgres가 시작을 거부한다.
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-}"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:

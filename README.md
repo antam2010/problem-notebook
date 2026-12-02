@@ -28,6 +28,8 @@ ChatGPT Sites는 ChatGPT 로그인을 사용합니다.
 
 ## 로컬 개발
 
+`compose.yaml`은 로컬 전용입니다. 운영(미니서버)은 k3s(`deploy/k3s/`)로 배포하며 이 파일을 쓰지 않습니다.
+
 ```sh
 cp .env.example .env
 # .env의 DB 접속 값을 입력합니다.
@@ -36,7 +38,21 @@ docker compose up --build -d
 docker compose exec notebook node scripts/create-user.mjs you@example.com
 ```
 
-기본 접속 주소는 `http://127.0.0.1:8080`입니다. DB는 이름 있는 볼륨에 저장됩니다. 앱의 기본 실행 명령이 Drizzle 마이그레이션을 적용합니다.
+기본 접속 주소는 `http://127.0.0.1:8080`입니다(`.env`의 `NOTEBOOK_PORT`로 바꿉니다). 앱의 기본 실행 명령이 Drizzle 마이그레이션을 적용합니다.
+
+DB는 둘 중 하나를 고릅니다. `.env`의 `COMPOSE_PROFILES`가 정합니다.
+
+| 방식 | `.env` 설정 | 동작 |
+| --- | --- | --- |
+| 내장 DB (기본) | `COMPOSE_PROFILES=db`와 `POSTGRES_PASSWORD`, `DATABASE_URL`(`@db:5432`)을 `.env.example`대로 둡니다. | Postgres 컨테이너를 함께 띄웁니다. 데이터는 이름 있는 볼륨 `postgres_data`에 저장됩니다. |
+| 이미 있는 Postgres | `COMPOSE_PROFILES` 줄을 지우고 `DATABASE_URL`을 그 DB 주소로 바꿉니다. | 내장 DB는 뜨지 않고 앱만 올라옵니다. |
+
+이미 있는 Postgres를 쓸 때는 다음을 지킵니다.
+
+- 문제노트 전용 DB를 먼저 만듭니다(`CREATE DATABASE problem_notebook_dev;`). 앱이 시작할 때 그 DB의 `public`과 `drizzle` 영역에 표를 만들기 때문에, 다른 프로젝트 DB와 섞이지 않게 합니다.
+- 도커 안에서 내 PC의 Postgres를 가리키는 이름은 `host.docker.internal`입니다. 예: `postgresql://계정:비밀번호@host.docker.internal:5432/problem_notebook_dev`. 비밀번호에 `@ : / #`가 있으면 `%40`처럼 바꿔 씁니다.
+- `COMPOSE_PROFILES`를 비웠는데도 내장 DB가 뜨면 셸에 `COMPOSE_PROFILES`가 남아 있는지 확인합니다.
+- `.env`에 AI 설정(`LITELLM_*`)이 있으면 컨테이너로 그대로 전달됩니다. 컨테이너 안의 `127.0.0.1`은 컨테이너 자신이므로, 내 PC에서 도는 LiteLLM은 `host.docker.internal`로 적습니다. 닿지 않는 주소를 두면 도우미가 "AI 꺼짐"으로 AI 요청을 막습니다.
 
 Node.js를 직접 실행할 때는 Node.js 24.7 이상이 필요합니다. 연결 가능한 개발용 PostgreSQL의 주소를 `DATABASE_URL`에 넣고 셸에 내보낸 뒤 `npm run db:migrate`, `node scripts/create-user.mjs you@example.com`, `npm run dev:node`를 차례로 실행합니다. PostgreSQL 스키마는 `db/postgres/schema.ts`에 있고, `npm run db:generate:postgres`로 변경분을 생성합니다.
 
