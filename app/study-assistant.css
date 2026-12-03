@@ -237,7 +237,14 @@
 .sheep-panel .sheep-send { justify-self: start; }
 .sheep-fold { border-top: 1px solid var(--line); padding-top: 4px; }
 .sheep-fold > summary { display: flex; align-items: center; min-height: 44px; color: var(--accent-dark); font-weight: 750; cursor: pointer; }
+/* 이 규칙이 없으면 Safari가 옛 삼각형을 그려 오른쪽 펼치기/접기 표시와 함께 보일 수 있다(globals.css의 .exam-history summary와 같은 처리). */
+.sheep-fold > summary::-webkit-details-marker { display: none; }
 .sheep-fold[open] > summary { margin-bottom: 8px; }
+/* 원문 줄 오른쪽의 펼치기/접기 표시. 행의 펼치기 단추(.sheep-expand)와 같은 글자 크기·굵기·색, 화살표, 좌우 여백(12px)을 쓴다.
+   글자와 화살표 방향은 details의 open 여부로만 바꾼다. */
+.sheep-fold-hint { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 12px; font-size: .875rem; font-weight: 700; }
+.sheep-fold[open] .sheep-fold-more, .sheep-fold:not([open]) .sheep-fold-less { display: none; }
+.sheep-fold[open] .sheep-fold-hint svg { transform: rotate(180deg); }
 
 .sheep-panel :disabled { cursor: default; }
 @media (max-width: 550px) {
@@ -270,7 +277,7 @@
 .sheep-resume > span { display: grid; min-width: 0; flex: 1; }
 .sheep-resume > span span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .sheep-resume small { color: var(--accent-dark); font-size: .875rem; }
-@media (max-width: 720px) {
+@media (max-width: 860px) {
   .sheep-drawer { inset: auto 0 0; height: min(91dvh, 850px); width: 100%; border: 0; border-radius: 22px 22px 0 0; }
   .sheep-header { padding-block: 7px; }
 }
@@ -281,7 +288,7 @@
 /* 움직임은 사용자가 줄이기를 켜지 않았을 때만 쓴다. */
 @media (prefers-reduced-motion: no-preference) {
   .sheep-row, .sheep-menu li button, .sheep-panel .sheep-expand, .sheep-panel .sheep-primary { transition: background-color .15s ease, border-color .15s ease; }
-  .sheep-expand svg, .sheep-chevron { transition: transform .15s ease; }
+  .sheep-expand svg, .sheep-chevron, .sheep-fold-hint svg { transition: transform .15s ease; }
 }
 
 /* 860px 이하에서 하단 탭 막대(.tab-bar)가 있으면 도우미 버튼을 막대 위로 12px 띄워 올리고,
