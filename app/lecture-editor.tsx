@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Check, Pencil } from "lucide-react";
+import { ArrowRight, BookOpen, Check, ChevronDown, Pencil } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest, RequestError } from "./api-client";
 import InputTools from "./input-tools";
@@ -98,6 +98,13 @@ export default function LectureEditor({ id }: { id: string }) {
   const [draftSaved, setDraftSaved] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [versions, setVersions] = useState<{ time: number; draft: Draft }[]>([]);
+  // 860px 이하 편집 화면이 보여 주는 단계(1 제목, 2 본문). 861px 이상에서는 CSS가 단계를 쓰지 않아 지금처럼 전부 보인다.
+  // 불러올 때 초안에 제목이 있으면 2, 없으면 1로 정하고, 그 뒤로는 [다음]·[이전]과 제목 없이 저장할 때만 바꾼다.
+  const [phoneStep, setPhoneStep] = useState<1 | 2>(1);
+  // 860px 이하 제목 단계에서 강의 소개 입력칸을 펼쳤는지. 소개가 있는 초안을 열거나 불러오면 펼치고, 저절로 접지는 않는다.
+  const [introOpen, setIntroOpen] = useState(false);
+  const stepCaption = useRef<HTMLParagraphElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const courseId = useRef(id);
   const savingRef = useRef(false);
   const attempt = useRef(0);
@@ -130,12 +137,16 @@ export default function LectureEditor({ id }: { id: string }) {
       // 마지막 동기화 뒤에 이 기기에서만 더 쓴 초안은 그대로 이어 쓴다.
       const resumed = local && local.revision === serverRevision && local.draftVersion === cloud.version ? local : null;
       const other = local && !resumed && !sameDraft(local.draft, base) ? local : null;
+      const start = resumed?.draft ?? base;
       synced.current = resumed && sameDraft(resumed.draft, base) ? resumed.draft : base;
       cloudVersion.current = cloud.version;
       setOriginal(server);
       setVersions(cloud.versions);
       setRevision(serverRevision);
-      setDraft(resumed?.draft ?? base);
+      setDraft(start);
+      // 860px 이하에서는 제목이 있는 강의를 본문 단계부터, 제목이 빈 새 강의를 제목 단계부터 연다. 소개가 있으면 펼쳐 둔다.
+      setPhoneStep(start.title.trim() ? 2 : 1);
+      setIntroOpen(Boolean(start.description));
       setEdited(Boolean(resumed));
       setConflict(other);
       setAvailableDraft(other ? null : readDraft(() => sessionStorage.getItem(legacyKey)));
@@ -243,6 +254,38 @@ export default function LectureEditor({ id }: { id: string }) {
     setVersions(history.versions);
   }
 
+  // 860px 이하에서 단계를 옮긴 뒤 포커스를 단계 표시로 옮기고 맨 위로 스크롤한다. 861px 이상에서는 아무것도 하지 않는다.
+  // 입력칸이나 편집기로 옮기면 휴대폰 자판이 올라와 아래에 붙은 버튼 줄을 가린다.
+  // 단계 표시는 두 단계 모두 보이므로 바뀐 단계가 그려지기 전에 포커스를 옮겨도 된다.
+  // 미리보기에서 저장해 편집으로 돌아올 때는 단계 표시가 아직 없어서, 다시 그린 뒤에 옮긴다.
+  function showStep() {
+    if (!window.matchMedia("(max-width: 860px)").matches) return;
+    const focusCaption = () => stepCaption.current?.focus({ preventScroll: true });
+    if (stepCaption.current) focusCaption();
+    else requestAnimationFrame(focusCaption);
+    window.scrollTo({ top: 0 });
+  }
+
+  // 제목 단계의 [다음]과 제목 칸의 Enter. save()와 같은 문구로 제목을 확인하고 본문 단계로 넘긴다.
+  // 제목이 비었으면 오류를 보이고 제목 칸에 포커스를 준 채 제목 단계에 남는다.
+  function goNext() {
+    if (!draft.title.trim()) {
+      setFormError("강의 제목을 입력해 주세요.");
+      titleInput.current?.focus();
+      return;
+    }
+    setFormError("");
+    setPhoneStep(2);
+    showStep();
+  }
+
+  // 본문 단계의 [이전]. 제목 단계로 돌아가며 오류 문구를 지운다.
+  function goBack() {
+    setFormError("");
+    setPhoneStep(1);
+    showStep();
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current || !ready || conflict) return;
@@ -253,6 +296,9 @@ export default function LectureEditor({ id }: { id: string }) {
     if (!draft.title.trim()) {
       setFormError("강의 제목을 입력해 주세요.");
       setMode("edit");
+      // 860px 이하에서는 제목 단계로 돌아가 오류와 제목 칸을 함께 보인다.
+      setPhoneStep(1);
+      showStep();
       return;
     }
     const limit = limitMessage(draft.blocks);
@@ -322,6 +368,7 @@ export default function LectureEditor({ id }: { id: string }) {
             <button className="primary" type="button" onClick={() => {
               setConflict(null);
               editDraft(conflict.draft);
+              if (conflict.draft.description) setIntroOpen(true);
               setEditorVersion(version => version + 1);
               setMode("edit");
             }}>이 기기의 초안 이어 쓰기</button>
@@ -335,6 +382,7 @@ export default function LectureEditor({ id }: { id: string }) {
             <p>이 탭에 전에 쓰던 임시 초안이 있어요.</p>
             <button className="secondary" type="button" onClick={() => {
               editDraft(availableDraft.draft);
+              if (availableDraft.draft.description) setIntroOpen(true);
               setAvailableDraft(null);
               try { sessionStorage.removeItem(legacyKey); } catch { /* Optional browser draft. */ }
               setEditorVersion(version => version + 1);
@@ -345,11 +393,23 @@ export default function LectureEditor({ id }: { id: string }) {
             <p>저장하지 않은 초안이 있어요. ‘편집’을 누르면 이어 쓸 수 있어요.</p>
           </div>}
           {formError && <p className="form-error lecture-error" role="alert">{formError}</p>}
-          {mode === "edit" ? <fieldset className="lecture-editor-fields" disabled={saving || !!conflict}>
-            <label className="lecture-title-label">강의 제목<input className="lecture-title-input" maxLength={120} required placeholder="강의 제목" value={draft.title} onChange={(event) => editDraft({ ...draft, title: event.target.value })} /></label>
-            <label className="lecture-summary-label">강의 소개 <small>선택</small><textarea rows={2} maxLength={2000} placeholder="강의 목록에서 볼 짧은 메모" value={draft.description} onChange={(event) => editDraft({ ...draft, description: event.target.value })} /></label>
+          {mode === "edit" ? <fieldset className="lecture-editor-fields" data-step={phoneStep} disabled={saving || !!conflict}>
+            <p className="lecture-step" ref={stepCaption} tabIndex={-1}>{phoneStep === 1 ? "1/2 · 제목" : "2/2 · 본문"}</p>
+            <label className="lecture-title-label" data-group="title">강의 제목<input ref={titleInput} className="lecture-title-input" maxLength={120} required placeholder="강의 제목" value={draft.title}
+              onChange={(event) => editDraft({ ...draft, title: event.target.value })}
+              onKeyDown={(event) => {
+                // 860px 이하에서는 Enter가 저장 대신 [다음]처럼 본문 단계로 넘긴다. 861px 이상에서는 지금처럼 폼을 제출해 저장한다.
+                // 한글 조합 중인 Enter(isComposing)와 조합을 끝내는 Enter(Safari는 keyCode 229로 알린다)로는 넘어가지 않는다.
+                if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229 ||
+                  !window.matchMedia("(max-width: 860px)").matches) return;
+                event.preventDefault();
+                goNext();
+              }} /></label>
+            <button className="lecture-intro-toggle" type="button" data-group="title" aria-expanded={introOpen} aria-controls="lecture-intro"
+              onClick={() => setIntroOpen((open) => !open)}>강의 소개 (선택)<ChevronDown size={17} aria-hidden="true" /></button>
+            <label className="lecture-summary-label" id="lecture-intro" data-group="title">강의 소개 <small>선택</small><textarea rows={2} maxLength={2000} placeholder="강의 목록에서 볼 짧은 메모" value={draft.description} onChange={(event) => editDraft({ ...draft, description: event.target.value })} /></label>
             {draftSaved && shouldSaveDraft && <span className="lecture-draft-status" role="status">{syncMessage || "이 기기에 임시저장됨"}</span>}
-            <details className="lecture-capture">
+            <details className="lecture-capture" data-group="body">
               <summary>힌트 · 붙여넣기 및 AI 도구</summary>
               <p>필기는 본문에 바로 붙여넣을 수 있어요. 손그림은 필요한 줄에서 추가하세요. 다듬을 문단에 커서를 두면 그 문단만 고칠 수 있어요.</p>
               <InputTools destination="강의 필기" limit={blockTextLimit} onApply={(text) => {
@@ -367,16 +427,22 @@ export default function LectureEditor({ id }: { id: string }) {
                   setEditorVersion(version => version + 1);
                 }} />}
             </details>
-            {versions.length > 0 && <details className="lecture-versions">
+            {versions.length > 0 && <details className="lecture-versions" data-group="body">
               <summary>복원 기록</summary>
               {versions.map(({ time, draft: previous }) => <button key={time} type="button" className="secondary" onClick={() => {
                 if (!window.confirm("이 시점의 강의 내용으로 복원할까요?")) return;
                 editDraft(previous);
+                if (previous.description) setIntroOpen(true);
                 setEditorVersion(version => version + 1);
               }}>{new Date(time).toLocaleString("ko-KR")} 복원</button>)}
             </details>}
             <LectureRichText key={editorVersion} blocks={draft.blocks} disabled={saving || !!conflict}
               onChange={blocks => editDraft({ ...draft, blocks })} onCursor={setCursor} />
+            <div className="lecture-step-actions">
+              <button className="secondary" type="button" data-group="body" onClick={goBack}>이전</button>
+              <button className="primary" type="button" data-group="title" onClick={goNext}>다음<ArrowRight size={17} aria-hidden="true" /></button>
+              <button className="primary" type="submit" data-group="body"><Check size={17} />{saving ? "저장 중…" : "저장"}</button>
+            </div>
           </fieldset> : <>
             <h1 className="lecture-title"><LinkedTerms text={shown.title || "제목 없는 강의"} /></h1>
             <LectureContent draft={shown} />

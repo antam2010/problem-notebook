@@ -630,12 +630,50 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 .lecture-resume { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .lecture-versions button { margin: 4px; }
 
-@media (max-width: 720px) {
+@media (max-width: 860px) {
   .lecture-page-edit .lecture-sheet { width: 100%; padding: 12px; margin-top: 0; border: 0; border-radius: 0; }
   .lecture-writing { grid-template-columns: minmax(0, 1fr); }
   .lecture-writing-toc { display: none; }
   .lecture-format { gap: 2px; }
   .lecture-writing-main .tiptap { padding: 12px; }
+}
+/* 860px 이하에서는 강의 노트 편집을 두 단계(1 제목, 2 본문)로 나눈다(app/lecture-editor.tsx).
+   fieldset의 data-step과 요소마다 단 data-group("title"·"body")을 보고 지금 단계가 아닌 쪽을 display: none으로만 숨긴다.
+   본문 편집기(.lecture-writing)는 app/lecture-rich-text.tsx가 그려 속성을 달 수 없으므로 클래스로 고른다.
+   숨긴 입력칸과 편집기도 그려 둔 채라 값·커서·되돌리기 기록이 그대로 남는다.
+   단계 표시·강의 소개 버튼·아래 버튼 줄은 860px 이하에서만 보이고, 861px 이상에서는 단계를 쓰지 않아 지금처럼 전부 보인다. */
+.lecture-page-edit :is(.lecture-step, .lecture-intro-toggle, .lecture-step-actions) { display: none; }
+@media (max-width: 860px) {
+  /* 단계 표시. 단계를 옮기면 이 문단이 포커스를 받는다. */
+  .lecture-page-edit .lecture-step { display: block; color: var(--muted); font-size: .875rem; line-height: 1.55; }
+  .lecture-page-edit .lecture-editor-fields[data-step="1"] :is([data-group="body"], .lecture-writing),
+  .lecture-page-edit .lecture-editor-fields[data-step="2"] [data-group="title"] { display: none; }
+  /* 제목 단계의 강의 소개 버튼. 펼치기 전에는 바로 뒤의 소개 입력칸을 숨긴다. */
+  .lecture-page-edit .lecture-intro-toggle {
+    display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 44px; padding: 0 4px;
+    border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .875rem; font-weight: 600;
+  }
+  .lecture-page-edit .lecture-intro-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .lecture-page-edit .lecture-intro-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .lecture-page-edit .lecture-intro-toggle[aria-expanded="false"] + .lecture-summary-label { display: none; }
+  /* 아래 버튼 줄([이전]·[다음]·[저장]). 내용이 짧으면 바로 아래에 오고, 본문이 길면 화면 아래에 붙는다.
+     양옆은 .lecture-sheet의 안쪽 여백(12px)만큼 넓혀 화면 끝까지 채우고, 주 버튼이 남은 폭을 채운다. 버튼은 모두 46px 이상이다.
+     z-index 3은 위에 붙은 머리줄(.lecture-header, 5)보다 아래다. */
+  .lecture-page-edit .lecture-step-actions {
+    position: sticky; z-index: 3; bottom: 0; display: flex; gap: 8px; margin-inline: -12px;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .lecture-page-edit .lecture-step-actions button { min-height: 46px; }
+  .lecture-page-edit .lecture-step-actions .primary { flex: 1; }
+  /* 버튼 줄이 시트의 마지막 줄이라 시트 아래 여백을 없앤다. 본문 끝까지 내려도 줄이 화면 맨 아래에 붙어 있다. */
+  .lecture-page-edit .lecture-sheet { padding-bottom: 0; margin-bottom: 0; }
+  /* 편집 중에는 머리줄 [저장]과 도우미 버튼을 숨기고 아래 버튼 줄의 [저장]을 쓴다. 읽기·미리보기에서는 그대로 보인다.
+     550px 이하에서 도우미 버튼 몫으로 body 아래에 두는 여백(app/study-assistant.css)도 없앤다.
+     그 파일이 이 파일보다 늦게 로드되므로 :has()를 하나 더 붙인 더 구체적인 선택자로 덮는다. */
+  .lecture-page-edit .lecture-actions button[type="submit"] { display: none; }
+  body:has(.lecture-page-edit) .sheep-launcher { display: none; }
+  body:has(.lecture-page-edit):has(.sheep-launcher) { padding-bottom: 0; }
 }
 
 .mobile-start { margin-bottom: 16px; }
