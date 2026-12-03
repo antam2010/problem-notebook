@@ -1,7 +1,7 @@
 // 도우미 초안 만들기. Next.js를 가져오지 않아 나중에 별도 작업기(워커)에서도 쓸 수 있다.
 import { z } from "zod";
 import { previewProposal, type Draft, type Proposal } from "../app/assistant-model";
-import { isFilled, mentions, modules, selectModules, type Module, type PromptOverrides } from "../app/assistant-modules";
+import { fillAnswers, modules, planModules, type Module, type PromptOverrides, type RequestKind } from "../app/assistant-modules";
 
 export type ModelConfig = { url?: string; model?: string; vision?: string; key?: string; prompts?: PromptOverrides };
 
@@ -43,16 +43,27 @@ export async function checkModel({ url, model, key }: ModelConfig, send: typeof 
   }
 }
 
+// 정리하기·다시 요청 버튼에는 요청 문구가 없어서, 모델에는 종류별로 정해 둔 문구를 보낸다. 대화 기록에 남는 한국어 이름표(requestLabels)와는 별개다.
+const requestCommands = {
+  organize: "Organize the whole source: one lecture note, the glossary terms, and the review problems with their answers.",
+  terms: "Redo only the glossary terms from the source.",
+  answers: "Fill only the empty answers and blank answers of the existing problems.",
+  lecture: "Redo only the lecture note from the source.",
+} satisfies Record<Exclude<RequestKind, "custom">, string>;
+
 // send는 시험에서 가짜 모델을 넣을 때만 바꾼다.
 export async function generateDraft(draft: Draft, config: ModelConfig, send: typeof fetch = fetch) {
-  const command = draft.messages.at(-1)?.content ?? "";
+  // 마지막 대화는 직접 입력한 요청 문구이거나 누른 버튼의 이름표다. 요청 종류는 서버가 작업과 함께 저장한 값을 쓰고, 종류가 생기기 전의 작업은 직접 입력이다.
+  const typed = draft.messages.at(-1)?.content ?? "";
+  const kind: RequestKind = draft.job?.kind ?? "custom";
   const { url, model, vision, key, prompts } = config;
-  if (!url || !model) return previewProposal(draft.source, command, draft.proposal);
+  if (!url || !model) return previewProposal(draft.source, typed, draft.proposal, kind);
 
-  const picked = selectModules(command, draft.source, draft.proposal);
+  const { picked, asked } = planModules(kind, typed, draft.source, draft.proposal);
   const chosen = picked.map((id) => modules[id]);
-  // 요청에서 강의처럼 한 기능을 콕 집었는데 초안에 아직 없으면, 모델이 null로 건너뛰지 못하게 한다.
-  const asked = new Set(picked.filter((id) => (modules[id] as Module).asked && mentions(command, id) && !isFilled(draft.proposal, id)));
+  const command = kind === "custom" ? typed : requestCommands[kind];
+  // 사용자가 쓴 글. 모델이 채웠다고 표시한 값이 이 안에 있으면 AI가 채운 값이 아니다.
+  const userText = kind === "custom" ? `${draft.source}\n${typed}` : draft.source;
   const now = new Date();
   const context = chosen.includes(modules.exam) ? dateContext(`${draft.source}\n${command}`, now) : undefined;
   // 계산한 dates는 맨 끝에 둔다. 원문 앞에 두면 모델이 자주 놓쳤다(모레 시험: 8/8 → 0/8).
@@ -92,7 +103,14 @@ export async function generateDraft(draft: Draft, config: ModelConfig, send: typ
   let proposal: Proposal = draft.proposal;
   for (const id of picked) {
     const part = modules[id];
-    proposal = { ...proposal, ...part.apply(output.proposal[part.key], draft.proposal, { source: draft.source, asked: asked.has(id) }) };
+    const given = { source: draft.source, userText, asked: asked.has(id) };
+    try {
+      const changes = kind === "answers" ? fillAnswers(output.proposal[part.key], draft.proposal, given) : part.apply(output.proposal[part.key], draft.proposal, given);
+      proposal = { ...proposal, ...changes };
+    } catch (error) {
+      // 정리하기의 시험은 원문이 시험을 분명히 밝힐 때만 만든다. 시험 칸만 틀렸다면 작업을 실패시키지 않고 시험을 작업 전 값 그대로 둔다.
+      if (kind !== "organize" || id !== "exam") throw error;
+    }
   }
   return { reply: output.reply, proposal };
 }

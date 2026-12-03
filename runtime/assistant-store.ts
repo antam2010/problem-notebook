@@ -1,4 +1,4 @@
-import { draftTitle, type Draft, type DraftSummary } from "../app/assistant-model";
+import { draftTitle, normalizeDraft, type Draft, type DraftSummary } from "../app/assistant-model";
 import { termKey } from "../app/glossary-model";
 
 export type Statement = { sql: string; args: (string | number)[] };
@@ -26,12 +26,8 @@ function lectureContent(body: string) {
 }
 
 export function assistantStore(query: Query, batch: Batch, postgres = false) {
-  const decode = (row: Record<string, unknown>): Draft => {
-    const draft: Draft = JSON.parse(String(row.state));
-    // 용어 칸이 생기기 전에 저장한 초안은 빈 목록으로 읽는다.
-    draft.proposal.terms ??= [];
-    return draft;
-  };
+  // 용어 칸이나 채움 표시가 생기기 전에 저장한 초안도 읽을 수 있게 채워서 돌려준다.
+  const decode = (row: Record<string, unknown>): Draft => normalizeDraft(JSON.parse(String(row.state)));
 
   async function get(owner: string, id: string) {
     const [row] = await query(statement("SELECT state FROM assistant_drafts WHERE owner = ? AND id = ?", owner, id));
