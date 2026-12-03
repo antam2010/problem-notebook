@@ -412,6 +412,55 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 .prompt-settings fieldset { gap: 10px; }
 .prompt-settings .form-actions { flex-wrap: wrap; }
 @media (max-width: 860px) { .prompt-settings { grid-template-columns: minmax(0, 1fr); } }
+/* 860px 이하에서는 AI 지시문을 목록과 상세로 나눈다(app/prompt-settings.tsx).
+   .prompt-settings의 data-view("list"·"detail")와 연 카드의 data-open을 보고 지금 보지 않는 쪽을 display: none으로만 숨긴다.
+   숨긴 카드도 그려 둔 채라 고치던 입력, 입력칸의 되돌리기 기록, 결과 문구가 그대로 남는다.
+   목록과 [목록] 버튼은 860px 이하에서만 보이고, 861px 이상에서는 지금처럼 네 카드가 두 칸 격자로 모두 보인다. */
+.prompt-settings :is(.prompt-list, .prompt-back) { display: none; }
+@media (max-width: 860px) {
+  .prompt-settings[data-view="list"] .editor,
+  .prompt-settings[data-view="detail"] :is(.prompt-note, .prompt-list, .editor:not([data-open])) { display: none; }
+  /* 목록. 카드 하나에 지시문마다 한 줄(제목과 쓰임, 저장 전·상태 표시, 화살표)을 둔다. 줄은 버튼이라 누르면 상세가 열린다.
+     포커스 테두리는 줄 안쪽에 그려 이웃 줄과 카드 테두리를 덮지 않게 하고, 카드 안쪽 모서리(13px)를 따라 둥글린다. */
+  .prompt-settings[data-view="list"] .prompt-list {
+    display: block; margin: 0; padding: 0; list-style: none;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 3px 12px #4a24080a;
+  }
+  .prompt-settings .prompt-list li + li { border-top: 1px solid var(--line); }
+  .prompt-settings .prompt-row {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 16px;
+    border: 0; border-radius: 13px; background: none; color: var(--ink); text-align: left;
+  }
+  .prompt-settings .prompt-row:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .prompt-settings .prompt-row-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .prompt-settings .prompt-row-title { font-weight: 700; }
+  .prompt-settings .prompt-row-use { color: var(--muted); font-size: .875rem; line-height: 1.45; word-break: keep-all; }
+  .prompt-settings .prompt-row-state { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .prompt-settings .prompt-unsaved { color: var(--accent); font-size: .8125rem; font-weight: 750; }
+  .prompt-settings .prompt-row > svg { color: var(--muted); }
+  /* 상세의 [목록]. 글자만 두어 눈에 덜 띄게 하고, 누르는 영역은 44px 이상이다. */
+  .prompt-settings[data-view="detail"] .prompt-back {
+    display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 44px; padding: 0 4px;
+    border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .875rem; font-weight: 600;
+  }
+  .prompt-settings .prompt-back:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* 연 카드. 입력칸을 PC보다 높인다. 아래 버튼 줄([기본값으로 되돌리기]·[저장])은 내용이 짧으면 입력칸 바로 아래에 오고,
+     길면 하단 탭 막대 바로 위에 붙는다. 양옆은 카드 안쪽 여백(.editor)만큼 넓혀 카드 폭을 채우고, [저장]이 남은 폭을 채운다.
+     버튼은 모두 46px 이상이다. 아주 좁은 화면에서 버튼 글자가 줄을 바꿔야 하면 낱말 사이에서만 바꾼다.
+     z-index 3은 탭 막대(5)보다 아래다. */
+  .prompt-settings .editor[data-open] textarea { min-height: 50vh; min-height: 50dvh; }
+  .prompt-settings .editor[data-open] .form-actions {
+    position: sticky; z-index: 3; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px)); flex-wrap: nowrap;
+    margin-inline: calc(clamp(17px, 2vw, 25px) * -1); padding: 12px clamp(17px, 2vw, 25px);
+    background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .prompt-settings .editor[data-open] .form-actions button { min-height: 46px; word-break: keep-all; }
+  .prompt-settings .editor[data-open] .form-actions .primary { flex: 1; }
+  /* 상세에서는 도움받기 버튼을 숨겨 아래 버튼 줄을 가리지 않게 하고, 그 버튼 몫으로 body 아래에 둔 여백을 탭 막대 높이로 되돌린다.
+     app/study-assistant.css가 이 파일보다 늦게 로드되므로 :has()를 하나 더 붙인 더 구체적인 선택자로 덮는다. 목록에서는 그대로 둔다. */
+  body:has(.prompt-settings[data-view="detail"]) .sheep-launcher { display: none; }
+  body:has(.prompt-settings[data-view="detail"]):has(.tab-bar):has(.sheep-launcher) { padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px)); }
+}
 .term-wrap { display: inline; }
 .term-link {
   display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent-dark);
