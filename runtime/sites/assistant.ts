@@ -14,7 +14,7 @@ function store() {
 
 export const { GET, POST } = assistantHandlers({
   user: getChatGPTUser, store,
-  generate: async (draft) => previewProposal(draft.source, draft.messages.at(-1)?.content ?? "", draft.proposal),
+  generate: async (draft) => previewProposal(draft.source, draft.messages.at(-1)?.content ?? "", draft.proposal, draft.job?.kind),
   schedule: (task) => task(),
   mode: () => ({ ai: false, vision: false }),
   available: async () => false,

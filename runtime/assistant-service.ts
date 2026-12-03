@@ -1,4 +1,4 @@
-import { draftAction, emptyDraft, problemKey, readEditableProposal, readProposal, type Draft, type Proposal } from "../app/assistant-model";
+import { draftAction, emptyDraft, hasEmptyAnswers, problemKey, readEditableProposal, readProposal, requestLabels, type Draft, type Proposal } from "../app/assistant-model";
 import { termFields, termKey } from "../app/glossary-model";
 import { idSchema } from "../app/study-model";
 import { conflict, readBody, respond, unauthorized } from "./http";
@@ -122,11 +122,17 @@ export function assistantHandlers(deps: Dependencies) {
     }
 
     if (item.action === "send") {
+      // 종류가 없으면 요청 문구로 만드는 직접 입력이다. 버튼 종류는 문구를 쓰지 않아 있어도 무시한다.
+      const kind = item.kind ?? "custom";
+      const command = item.command ?? "";
+      if (kind === "custom" && !command) return invalid("요청 내용을 적어 주세요.");
+      if (kind === "answers" && !hasEmptyAnswers(proposal)) return invalid("채울 빈 답이 없어요.");
       if (image && !source.trim() && !deps.mode().vision) return invalid("이 환경에서는 사진의 글자를 직접 옮겨 원문에 넣어 주세요.");
       if (!source.trim() && !image && !draft.messages.length) return invalid("원문이나 사진을 먼저 추가해 주세요.");
       if (draft.messages.length >= 60) return invalid("대화가 길어졌어요. 초안을 저장하거나 새 대화를 시작해 주세요.");
-      changed.messages = [...draft.messages, { role: "user", content: item.command }];
-      changed.job = { token: crypto.randomUUID(), state: "queued", lease: 0 };
+      // 대화 기록에는 누른 버튼 이름이나 직접 쓴 문구가 남고, 종류는 작업과 함께 저장해 이어서 시도할 때도 같은 종류로 만든다.
+      changed.messages = [...draft.messages, { role: "user", content: kind === "custom" ? command : requestLabels[kind] }];
+      changed.job = { token: crypto.randomUUID(), state: "queued", lease: 0, kind };
     }
     if (!await store.save(owner, changed)) return conflict();
     if (item.action === "send") await deps.schedule(() => run(store, owner, changed.id));

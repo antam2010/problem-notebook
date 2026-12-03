@@ -60,8 +60,8 @@ describe("assistantStore commit (DB 없음)", () => {
     const draft = draftWith({
       lecture: { title: "세포 생물학", description: "1주차", body: "# 1장\n세포는 생명의 단위다.", selected: true },
       problems: [
-        { problem: "세포의 에너지 공장은 ()이다.", answer: "", blankAnswers: ["미토콘드리아"], selected: true },
-        { problem: "세포막의 주성분은?", answer: "인지질", blankAnswers: [], selected: true },
+        { problem: "세포의 에너지 공장은 ()이다.", answer: "", blankAnswers: ["미토콘드리아"], aiAnswer: false, aiBlankAnswers: [false], selected: true },
+        { problem: "세포막의 주성분은?", answer: "인지질", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: true },
       ],
       exam: { title: "중간고사", date: "2026-12-15" },
     });
@@ -94,9 +94,9 @@ describe("assistantStore commit (DB 없음)", () => {
     const draft = draftWith({
       lecture: { title: "고르지 않은 강의", description: "", body: "본문", selected: false },
       problems: [
-        { problem: "첫 문제", answer: "가", blankAnswers: [], selected: true },
-        { problem: "고르지 않은 문제", answer: "나", blankAnswers: [], selected: false },
-        { problem: "셋째 문제", answer: "다", blankAnswers: [], selected: true },
+        { problem: "첫 문제", answer: "가", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: true },
+        { problem: "고르지 않은 문제", answer: "나", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: false },
+        { problem: "셋째 문제", answer: "다", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: true },
       ],
       exam: null,
     });
@@ -121,8 +121,8 @@ describe("assistantStore commit (DB 없음)", () => {
     const draft = draftWith({
       lecture: null,
       problems: [
-        { problem: "기존 문제", answer: "가", blankAnswers: [], existingId: noteId, selected: true },
-        { problem: "새 문제", answer: "나", blankAnswers: [], selected: true },
+        { problem: "기존 문제", answer: "가", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], existingId: noteId, selected: true },
+        { problem: "새 문제", answer: "나", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: true },
       ],
       exam: { title: "기말고사", date: "2026-12-20", existingId: examId },
     });
@@ -143,7 +143,7 @@ describe("assistantStore commit (DB 없음)", () => {
 
   it("postgres가 false면 노트의 blank_answers 자리는 CAST 없이 ? 하나다", async () => {
     stubUuids();
-    const draft = draftWith({ lecture: null, problems: [{ problem: "()는 둥글다", answer: "", blankAnswers: ["지구"], selected: true }], exam: null });
+    const draft = draftWith({ lecture: null, problems: [{ problem: "()는 둥글다", answer: "", blankAnswers: ["지구"], aiAnswer: false, aiBlankAnswers: [false], selected: true }], exam: null });
     const { batch, store } = fakeStore(false);
 
     await store.commit(owner, draft);
@@ -158,9 +158,9 @@ describe("assistantStore commit (DB 없음)", () => {
   it("용어: 내 사전에 있는 낱말만 확인해 건너뛰고, 새 용어만 덮어쓰기 없이 넣는다", async () => {
     stubUuids();
     const draft = draftWith({ lecture: null, problems: [], exam: null }, [
-      { word: "DNA", definition: "유전 물질", selected: true },
-      { word: "세포", definition: "기본 단위", selected: true },
-      { word: "고르지 않음", definition: "x", selected: false },
+      { word: "DNA", definition: "유전 물질", aiDefinition: false, selected: true },
+      { word: "세포", definition: "기본 단위", aiDefinition: false, selected: true },
+      { word: "고르지 않음", definition: "x", aiDefinition: false, selected: false },
     ]);
     const { query, batch, store } = fakeStore(true);
     query.mockResolvedValueOnce([{ normalized: "세포" }]);
@@ -189,5 +189,99 @@ describe("assistantStore commit (DB 없음)", () => {
     expect(blocks[0]).toEqual({ id: uuid(2), kind: "heading", text: "제목 1" });
     expect(blocks[154]).toEqual({ id: uuid(156), kind: "heading", text: "제목 155" });
     expect(blocks[155]).toEqual({ id: uuid(157), kind: "text", text: "# 제목 156\n# 제목 157\n# 제목 158\n# 제목 159\n# 제목 160" });
+  });
+});
+
+// SPEC-ASSIST-002: 채움 표시는 초안(assistant_drafts.state)에만 남고, 일괄 저장이 쓰는 표에는 들어가지 않는다.
+describe("assistantStore commit: 채움 표시는 초안 상태에만 남는다", () => {
+  const marked = () => draftWith({
+    lecture: { title: "세포 생물학", description: "1주차", body: "# 1장\n세포는 생명의 단위다.", selected: true },
+    problems: [
+      { problem: "세포의 에너지 공장은 ()이다.", answer: "", blankAnswers: ["미토콘드리아"], aiAnswer: false, aiBlankAnswers: [true], selected: true },
+      { problem: "세포막의 주성분은?", answer: "인지질", blankAnswers: [], aiAnswer: true, aiBlankAnswers: [], selected: true },
+    ],
+    exam: { title: "중간고사", date: "2026-12-15" },
+  }, [{ word: "세포", definition: "기본 단위", aiDefinition: true, selected: true }]);
+
+  const unmarked = (draft: Draft): Draft => ({
+    ...draft,
+    proposal: {
+      ...draft.proposal,
+      problems: draft.proposal.problems.map((problem) => ({ ...problem, aiAnswer: false, aiBlankAnswers: problem.blankAnswers.map(() => false) })),
+      terms: draft.proposal.terms.map((term) => ({ ...term, aiDefinition: false })),
+    },
+  });
+
+  async function statementsOf(draft: Draft) {
+    stubUuids();
+    const { batch, store } = fakeStore(true);
+    await store.commit(owner, draft);
+    vi.restoreAllMocks();
+    return oneLine(batch.mock.calls[0][0]);
+  }
+
+  it("강의·시험·노트·시험 문항·용어사전 문장은 표시가 없는 초안과 똑같고, 표시 이름은 어느 문장에도 없다", async () => {
+    const [first, ...rest] = await statementsOf(marked());
+    const plain = await statementsOf(unmarked(marked()));
+
+    expect(first.sql).toBe(sql.draft);
+    expect(rest.map((step) => step.sql)).toEqual([sql.course, sql.newExam, sql.note, sql.question, sql.note, sql.question, sql.term]);
+    expect(rest).toEqual(plain.slice(1));
+    for (const step of rest) expect(JSON.stringify(step)).not.toMatch(/aiAnswer|aiBlankAnswers|aiDefinition/);
+  });
+
+  it("초안 상태(assistant_drafts)에는 표시가 그대로 남는다", async () => {
+    const [first] = await statementsOf(marked());
+
+    const state = JSON.parse(String(first.args[1])) as Draft;
+    expect(state.proposal.problems.map((problem) => [problem.aiAnswer, problem.aiBlankAnswers])).toEqual([[false, [true]], [true, []]]);
+    expect(state.proposal.terms.map((term) => term.aiDefinition)).toEqual([true]);
+  });
+});
+
+// 채움 표시가 생기기 전에 저장한 초안(DB의 JSON)은 모든 값을 AI가 채우지 않은 것으로 읽는다.
+describe("assistantStore get (이전 초안 읽기)", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const legacy = {
+    id, revision: 2, updatedAt, messages: [], source: "세포 단원 메모", image: null, job: null, receipt: null,
+    proposal: {
+      lecture: null,
+      exam: null,
+      problems: [
+        { problem: "()와 ()는 행성이다.", answer: "", blankAnswers: ["지구", "화성"], selected: true },
+        { problem: "수도는?", answer: "서울", blankAnswers: [], selected: false },
+      ],
+    },
+  };
+
+  it("용어 칸과 채움 표시가 없던 때 저장한 초안도 오류 없이 읽고, 표시는 모두 꺼진 값으로 채운다", async () => {
+    const { query, store } = fakeStore(true);
+    query.mockResolvedValueOnce([{ state: JSON.stringify(legacy) }]);
+
+    const draft = await store.get(owner, id);
+
+    expect(draft?.proposal.terms).toEqual([]);
+    expect(draft?.proposal.problems).toEqual([
+      { problem: "()와 ()는 행성이다.", answer: "", blankAnswers: ["지구", "화성"], aiAnswer: false, aiBlankAnswers: [false, false], selected: true },
+      { problem: "수도는?", answer: "서울", blankAnswers: [], aiAnswer: false, aiBlankAnswers: [], selected: false },
+    ]);
+  });
+
+  it("표시를 갖춘 초안은 표시를 그대로 읽는다", async () => {
+    const stored = draftWith({
+      lecture: null,
+      problems: [{ problem: "()는 행성이다.", answer: "", blankAnswers: ["지구"], aiAnswer: false, aiBlankAnswers: [true], selected: true }],
+      exam: null,
+    }, [{ word: "세포", definition: "기본 단위", aiDefinition: true, selected: true }]);
+    const { query, store } = fakeStore(true);
+    query.mockResolvedValueOnce([{ state: JSON.stringify(stored) }]);
+
+    expect(await store.get(owner, stored.id)).toEqual(stored);
+  });
+
+  it("초안이 없으면 null이다", async () => {
+    const { store } = fakeStore(true);
+
+    expect(await store.get(owner, id)).toBeNull();
   });
 });
