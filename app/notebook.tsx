@@ -43,6 +43,9 @@ export default function Notebook() {
   const [notes, setNotes] = useState<Note[]>([]);
   // 문제 편집 패널이 열려 있는지. 작성 중인 내용(fields, editing 등)은 따로 있어서 패널을 닫아도 남는다.
   const [editorOpen, setEditorOpen] = useState(false);
+  // 860px 이하에서 편집 패널이 보여 주는 단계(1 문제, 2 답). 패널을 닫아도 그대로 두고,
+  // 새로 작성을 시작할 때(resetEditor·editNote) 1로 돌린다.
+  const [phoneStep, setPhoneStep] = useState<1 | 2>(1);
   const [view, setView] = useState<View>("notes");
   // 앱 안에서 화면을 옮긴 뒤에는 모바일 첫 화면이 새 메모로 넘기지 않는다.
   const [movedInApp, setMovedInApp] = useState(false);
@@ -285,6 +288,7 @@ export default function Notebook() {
     setMetadataOpen(false);
     setReviewBlanks(false);
     setFormError("");
+    setPhoneStep(1);
     createId.current = "";
   }
 
@@ -309,9 +313,34 @@ export default function Notebook() {
     setEditing(note);
     setMetadataOpen(false);
     setFormError("");
+    setPhoneStep(1);
     setMessage("");
     createId.current = "";
     focusEditor();
+  }
+
+  // 860px 이하 문제 단계의 [다음]. save()와 같은 검사·문구로 문제를 확인하고 답 단계로 넘긴다.
+  // 못 넘기면 오류를 보이고 문제 입력칸에 포커스를 준다. 넘겼으면 true를 돌려준다.
+  function nextStep() {
+    if (!fields.problem.trim()) {
+      setFormError("문제 내용을 입력해 주세요.");
+      problemField.current?.focus();
+      return false;
+    }
+    if (blanks > blankLimit) {
+      setFormError("빈칸은 한 문제에 100개까지 입력할 수 있어요.");
+      problemField.current?.focus();
+      return false;
+    }
+    setFormError("");
+    setPhoneStep(2);
+    return true;
+  }
+
+  // 답 단계의 [이전]. 문제 단계로 돌아가며 오류 문구를 지운다.
+  function previousStep() {
+    setFormError("");
+    setPhoneStep(1);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -465,7 +494,8 @@ export default function Notebook() {
           onProblemChange={changeProblem} onFieldsChange={setFields}
           onConfirmBlanks={() => { setReviewBlanks(false); setFormError(""); }}
           onMetadataToggle={setMetadataOpen}
-          onSelectExam={(id) => { setExamSelection(id); createId.current = ""; }} />
+          onSelectExam={(id) => { setExamSelection(id); createId.current = ""; }}
+          step={phoneStep} onNext={nextStep} onBack={previousStep} />
       </EditorPanel>
       {/* 새 문제 기록은 문제 화면으로 옮긴 뒤 위쪽 막대에 있던 '새 문제' 버튼처럼 newNote로 시작한다. */}
       <MobileTabBar pages={pages} view={view} busy={busy} canSignOut={canSignOut} onNavigate={navigate}

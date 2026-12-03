@@ -281,6 +281,30 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .editor-panel[open] { animation: editor-panel-in .2s ease-out; }
 }
+/* 860px 이하에서는 문제 편집 패널을 두 단계(1 문제, 2 답)로 나눈다(features/problems/problem-editor.tsx).
+   form의 data-step과 요소마다 단 data-group("problem"·"answer")을 보고 지금 단계가 아닌 쪽을 display: none으로만 숨긴다.
+   숨긴 입력칸도 그려 둔 채라 값과 ref가 그대로 남는다.
+   단계 표시·도구·힌트 버튼·[이전]·[다음]은 860px 이하에서만 보이고, 861px 이상에서는 단계를 쓰지 않아 지금처럼 전부 보인다. */
+.editor-panel :is(.editor-step, .editor-tools-toggle, .editor-back, .editor-next) { display: none; }
+@media (max-width: 860px) {
+  /* 제목 아래 안내 문장 대신 단계 표시를 보인다. 단계를 옮기면 이 문단이 포커스를 받는다. */
+  .editor-panel .editor-header p:not(.editor-step) { display: none; }
+  .editor-panel .editor-step { display: block; }
+  .editor-panel :is(.editor-back, .editor-next) { display: inline-flex; }
+  .editor-panel form[data-step="1"] [data-group="answer"],
+  .editor-panel form[data-step="2"] [data-group="problem"] { display: none; }
+  /* 문제 단계의 도구·힌트 버튼. 펼치기 전에는 입력 도구 줄과 힌트를 숨긴다. 입력 도구 창(dialog)은 그대로 둔다. */
+  .editor-panel .editor-tools-toggle {
+    display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 44px; padding: 0 4px;
+    border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .875rem; font-weight: 600;
+  }
+  .editor-panel .editor-tools-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .editor-panel .editor-tools-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .editor-panel .capture-primary[data-tools="closed"] > :is(.capture-tools, .blank-help) { display: none; }
+  /* 저장 줄: 주 버튼이 남은 폭을 채우고, 버튼은 모두 46px 이상이다. */
+  .editor-panel .form-actions button { min-height: 46px; }
+  .editor-panel .form-actions .primary { flex: 1; }
+}
 /* 문제 화면은 편집기를 패널로 옮겨 목록 한 단만 남았다. 위 여백은 예전 .columns와 같게 둔다. */
 .note-workspace { margin-top: 31px; }
 @media (max-width: 640px) {
