@@ -369,6 +369,15 @@ export default function StudyAssistant() {
     lead.current?.focus();
   }, [opened, state]);
 
+  // 다시 요청 목록이나 직접 입력 칸을 열면 방금 연 부분(직접 입력 칸이 열렸으면 그 칸, 아니면 목록)이 창 안에 보이게 스크롤한다.
+  // 영역 전체를 맞추면 좁은 화면에서 영역이 스크롤 상자보다 길 때 위쪽에 맞춰져 "요청 보내기"가 가려지므로 연 부분만 맞춘다.
+  // 초점은 옮기지 않는다(목록을 열면 "다시 요청" 단추에 그대로 있고, 직접 입력 칸은 autoFocus가 입력 칸으로 옮긴다). 닫을 때는 스크롤하지 않는다.
+  useEffect(() => {
+    if (!menuOpen && !customOpen) return;
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    requestArea.current?.querySelector(customOpen ? ".sheep-custom" : ".sheep-menu")?.scrollIntoView({ block: "nearest", behavior });
+  }, [menuOpen, customOpen]);
+
   const sourceFields = (item: Draft, fold: boolean) => <fieldset disabled={locked} className="sheep-source">
     <label htmlFor={sourceId} className={fold ? "sheep-sr-only" : undefined}>원문</label>
     <textarea id={sourceId} ref={source} rows={fold ? 5 : 8} value={item.source} maxLength={sourceLimit}
@@ -481,7 +490,10 @@ export default function StudyAssistant() {
                 {customForm}
               </div>
             </div>}
-            {view.source === "fold" && <details className="sheep-fold"><summary>원문</summary>{sourceFields(draft, true)}</details>}
+            {/* 원문 줄 오른쪽의 펼치기/접기 표시는 화면에만 보인다(aria-hidden). 펼침/접힘은 summary가 스스로 알려 준다. */}
+            {view.source === "fold" && <details className="sheep-fold"><summary>원문<span className="sheep-fold-hint" aria-hidden="true">
+              <span className="sheep-fold-more">펼치기</span><span className="sheep-fold-less">접기</span><ChevronDown size={16} /></span></summary>
+              {sourceFields(draft, true)}</details>}
             {canDelete(draft, dirty) && <button type="button" className="sheep-quiet sheep-delete" disabled={busy} onClick={() => void removeDraft()}>
               <Trash2 size={16} />이 대화 삭제</button>}
           </>}
