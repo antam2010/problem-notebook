@@ -37,9 +37,17 @@
   - N9: REQ-ASSIST-003-008(`spec.md:156`)에서 저장에 실패했을 때 되돌릴 대상을 "저장되어 있던 모델"에서 "고르기 전의 모델(지금 쓰일 모델)"로 바꿨다. 고른 모델이 없는 계정에서도 대상이 정해진다. spec-compact.md의 REQ 본문(`:24`)과 plan.md(`:96`, `:349`)도 같은 말로 맞췄다.
   - N10: plan.md(`:96`)에서 `send` 인용(`:86-99`)을 "서버 안내를 보이고" 바로 뒤로 옮기고, 선택을 되돌리는 것은 `send`에 없는 새 동작이라고 적었다.
   - 다시 감사: 계획 산출물이 바뀌었으므로 run 단계의 Plan Audit Gate가 이 변경분(N6~N10)을 다시 감사한다.
-- **감사 통과 신호**(2026-12-04, 오케스트레이터 기록): 반복 3 PASS 0.95 뒤 N6~N10 수정본(0.1.3)을 `moai spec lint`(결과 없음), REQ 15개와 AC 15개, AC가 다루지 않는 REQ 0개, spec.md와 spec-compact.md의 REQ 문장 일치로 다시 확인했다. 리뷰 보고서 세 개는 이 폴더의 `plan-audit-review-1.md`~`-3.md`로 옮겼고, 계획 보고서는 `.moai/reports/plan-html/SPEC-ASSIST-003-plan.html`에 만들었다.
+- **감사 통과 신호**(2026-12-04, 오케스트레이터 기록): 반복 3 PASS 0.95 뒤 N6~N10 수정본(0.1.3)을 `moai spec lint`(결과 없음), REQ 15개와 AC 15개, AC가 다루지 않는 REQ 0개, spec.md와 spec-compact.md의 REQ 문장 일치로 다시 확인했다. 리뷰 보고서 세 개는 이 폴더의 `plan-audit-review-1.md`~`-3.md`로 복사해 두었고(원본은 `.moai/reports/plan-audit/`에 그대로 있다), 계획 보고서는 `.moai/reports/plan-html/SPEC-ASSIST-003-plan.html`에 만들었다.
 - plan_complete_at: 2026-12-04T22:11:12+09:00
 - plan_status: audit-ready
+- **run 단계 Plan Audit Gate**(2026-12-04, 오케스트레이터 기록): 반복 3 뒤 산출물이 바뀌어 저장된 판정을 다시 쓸 수 없으므로 plan-auditor가 다시 감사했다. 판정 PASS, 점수 0.97(Tier M 기준 0.80), MP-1~MP-7 통과(MP-4는 해당 없음). N6, N7, N9, N10은 처방대로 풀렸고, N8은 AC-ASSIST-003-007 쪽이 남아 N11로 다시 적혔다.
+  - N11(optional): 고른 모델 저장 400의 실제 응답 본문(plan.md:87)을 확인하는 인수 기준이 없다. SPEC은 그대로 두고, run 위임 지시의 제약(Section D)에 이 본문을 DB 시험에서 확인하라고 적는다. 해시 대상이 바뀌지 않으므로 Gate를 다시 돌리지 않는다.
+  - N12(optional): spec-compact.md:43 Then에 acceptance.md:30과 같은 한정어 "설정 응답(스크립트가 쓰고 앱이 읽은 값)의"를 넣었다. spec-compact.md는 해시 대상이 아니다.
+- audit_verdict: PASS
+- audit_report: .moai/reports/plan-audit/SPEC-ASSIST-003-review-4.md
+- audit_at: 2026-12-04T13:36:37Z
+- auditor_version: plan-auditor (opus)
+- plan_artifact_hash: 9ac13a52b5bb2d3cd1add8873d2313e85527e7871f8d0217bca5507f64cb4760
 
 ## §E.2 Run-phase Evidence
 
@@ -52,3 +60,38 @@ _<pending run-phase>_
 ## §E.4 Sync-phase Audit-Ready Signal
 
 _<pending sync-phase>_
+
+## §F Phase 4 Mode Selection
+
+기록(2026-12-05, 오케스트레이터)
+
+- **구현 착수 승인(Implementation Kickoff Approval)**: 사용자가 AskUserQuestion에 "구현 시작 (권장)"을 골랐다.
+- **진행 방식**: "끝까지 자동 (권장)". M1~M4, 품질 감사, 문서 정리를 이어서 진행하고, 문제가 생기거나 결정이 필요할 때만 묻는다. `/moai goal`은 걸지 않는다. 백그라운드 에이전트를 기다리는 동안 `stop-goal` 평가가 일 없는 턴을 반복할 수 있어서, 에이전트 완료 알림을 받아 다음 단계를 잇는 방식으로 한다.
+- **마무리 방식**: "PR까지 만들기 (권장)". 작업 브랜치를 올리고 PR을 만든다. 병합은 사용자가 한다.
+- **착수 전 점검**: `git fetch origin main` 뒤 `git rev-list --count --left-right origin/main...HEAD` → `0 1`(원격 앞섬 없음), `moai session list --json --filter-spec=SPEC-ASSIST-003` → `[]`, HEAD `3b6b993`, 브랜치 `worktree-assistant-models`. `node --version` → v24.22.2, `docker info` → 서버 29.9.1(종료 코드 0). plan.md §C의 P-1~P-4는 manager-develop이 M1 시작 때 확인해 §E.2에 남긴다.
+- **의존 SPEC 확인**: spec.md에 `depends_on`이 없어 통과.
+
+### 입력 값
+
+| 항목 | 값 |
+|---|---|
+| tier | M |
+| 범위 | 파일 18개(drizzle-kit 생성 3개, 선택 2개 포함) |
+| 분야 | 4개(DB 스키마·마이그레이션, 서버 런타임, 화면, 관리자 스크립트·운영 이미지) |
+| 파일 종류 | TypeScript·TSX, MJS, SQL(생성), CSS, Dockerfile, YAML |
+| 병렬 이득 | 낮음. 코드 작성 위주이고 M1 → M2 → M3·M4가 이어지며, DB 시험 파일을 M2와 M4가 함께 쓴다 |
+| Agent Teams | 요청 없음 |
+
+### 방식 비교
+
+| 방식 | 선택 | 이유 |
+|---|---|---|
+| direct | 아니오 | 여러 파일의 동작 변경이다 |
+| serial | **예** | 코드 작성 위주이고 단계가 서로 이어진다 |
+| fanout | 아니오 | 같은 파일과 의존 순서가 있어 동시에 쓰면 덮어쓰기 위험이 있다 |
+| sweep | 아니오 | 한 규칙으로 하는 기계적 변환이 아니다 |
+
+Decision: serial
+
+- **까닭**: 코드 작성 작업은 조사 작업보다 진짜로 나눠 할 수 있는 부분이 적다(Anthropic의 코딩 작업 병렬화 주의). manager-develop 하나를 마일스톤마다 이어서 맡긴다. 앞 마일스톤에서 만든 것을 아는 채로 다음 단계를 하고, 마일스톤마다 결과를 확인해 사용자에게 짧게 알린다. 쓰기 권한 에이전트는 동시에 둘을 돌리지 않는다.
+- **경계 사례**: 분야 4개(3 이상)와 파일 18개(10 이상)는 fanout 자동 기준을 넘지만, 코딩 위주의 여러 분야 작업은 serial로 정한다(§B.2 동률 규칙). Tier M이고 분야 간 동시 진행 계획이 없어 manager-lead는 쓰지 않는다.
