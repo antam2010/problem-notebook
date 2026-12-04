@@ -108,6 +108,15 @@ export const sessions = pgTable("sessions", {
   index("sessions_user").on(table.userId),
 ]);
 
+// 계정마다 관리자가 정한 허용 모델 목록(순서가 있고 첫 항목이 기본 선택)과 사용자가 고른 모델. 설정이 없는 계정은 행이 없다.
+// 모델 선택은 AI를 쓰는 Node 런타임 전용이라 db/schema.ts(D1)에는 두지 않는다.
+// 목록은 jsonb가 아니라 text[]다. 원시 SQL로 넣은 jsonb 배열은 jsonb 문자열로 저장될 수 있어(runtime/node/assistant.db.test.ts 머리 주석) 읽는 쪽마다 모양이 달라진다.
+export const assistantModels = pgTable("assistant_models", {
+  owner: text("owner").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  allowed: text("allowed").array().notNull(),
+  selected: text("selected"),
+});
+
 export const lectureDrafts = pgTable("lecture_drafts", {
   owner: text("owner").notNull(),
   id: text("id").notNull(),

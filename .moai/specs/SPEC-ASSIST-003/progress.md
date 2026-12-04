@@ -51,11 +51,162 @@
 
 ## §E.2 Run-phase Evidence
 
-_<pending run-phase>_
+### M1 — 저장 모양과 모델 규칙 (2026-12-05, manager-develop, cycle_type ddd)
+
+#### 작업 위치
+
+- manager-develop 정의의 `isolation: worktree` 때문에 이 실행은 `3778d1a`에서 새로 만든 격리 작업 트리 `.claude/worktrees/agent-a79c148c522359056`(브랜치 `worktree-agent-a79c148c522359056`)에서 돌았다. 위임문의 `worktree-assistant-models`(`6f8c20f`)는 다른 작업 트리에 있고, 격리 가드가 그 트리를 대상으로 한 git 명령을 거부했다.
+- 이 격리 트리 안에서만 `git merge --ff-only 6f8c20f`(고유 커밋 없음)를 실행해 그 위에 쌓았다. `worktree-assistant-models`는 건드리지 않았다.
+- 격리 트리에는 `node_modules`가 없어 `npm ci --no-audit --no-fund`로 잠금 파일 그대로 설치했다.
+
+#### 사전 점검 (plan.md §C P-1~P-4, 기준 `6f8c20f` 깨끗한 트리)
+
+| 항목 | 명령 | 결과 |
+|---|---|---|
+| P-1 | `git rev-parse --short HEAD`, §C 표의 기호를 `grep -n` | `6f8c20f`. `3778d1a`와의 차이는 이 SPEC 폴더의 문서 8개뿐이고, 기호의 위치와 동작은 plan.md의 줄 번호와 같았다 |
+| P-2 | `docker info`, `npm run test:db -- runtime/node/prompts.db.test.ts` | 종료 코드 0(서버 29.9.1), `Test Files 1 passed (1)`, `Tests 5 passed (5)` |
+| P-3 | `node --version` | `v24.22.2` |
+| P-4 | `npm run lint` | 종료 코드 0, `8 problems (0 errors, 8 warnings)` |
+| P-4 | `npm run typecheck` | 종료 코드 0 |
+| P-4 | `npm run test:db -- --coverage` | 종료 코드 0, `Test Files 17 passed (17)`, `Tests 520 passed (520)`, Statements 80.12% (754/941), Branches 74.39% (555/746), Functions 86.4% (197/228), Lines 82.66% (615/744) |
+| P-4 LSP | LSP 진단 도구 없음 | typecheck와 lint로 대신했다 |
+
+증거 파일(`.moai/state/verify/SPEC-ASSIST-003/`): `m1-p2-docker-info.txt`, `m1-p2-prompts-db.txt`, `m1-base-lint.txt`, `m1-base-typecheck.txt`, `m1-base-coverage.txt`.
+
+#### 주장 (Claim)
+
+M1이 맡은 인수 기준의 부분과 불변 조건이다. 인수 기준 전체가 끝난 것은 아직 없다.
+
+| 항목 | 상태 | 실제 출력 |
+|---|---|---|
+| AC-ASSIST-003-009 a (모두 있으면 경고 없음) | PASS | `✓ LiteLLM 대조 > a: 이름이 모두 목록에 있으면 경고가 없다` |
+| AC-ASSIST-003-009 b (없는 이름마다 경고) | PASS | `✓ … b: 목록에 없는 이름마다 경고가 하나씩 나온다(대소문자 구분)` |
+| AC-ASSIST-003-009 c (연결 실패·시간 초과·형식 오류) | PASS | `✓ … c:` 8개 경우(연결 실패, 시간 초과, 401, JSON 아님, `null`, `data` 없음, 배열 아님, `id` 없음) 모두 `확인하지 못했어요` 경고 하나, 키 없음 |
+| AC-ASSIST-003-009 d (주소가 없으면 조회 안 함) | PASS | `✓ … d:` `undefined`, `""`, `"  "` |
+| AC-ASSIST-003-009 e (`/v1` 규칙, Bearer 머리글) | PASS | `✓ … e:` `http://h`, `http://h/v1`, `http://h/v1/` → `http://h/v1/models` 1회, 키가 없으면 머리글 없음. 제한 시간 10초 이하 확인 |
+| AC-ASSIST-003-009 f | 범위 밖 | 스크립트 실행 시험은 M4 |
+| AC-ASSIST-003-008 규칙 부분 | PASS | `","` → `모델 이름이 없어요`, `bad name`·`-x` → `쓸 수 없는 모델 이름`과 그 이름, 21개 → `20개`, 129자 → `128자` |
+| AC-ASSIST-003-008 인자·이메일 3개 경우 | 범위 밖 | 인자 없음, `not-an-email auto`, `auto --reset`은 스크립트(M4) |
+| AC-ASSIST-003-014 규칙 부분 | PASS | `[]`, `["bad name"]` → 정할 수 없음(`model: null`), `["auto","bad name"]` → `["auto"]`와 `auto`. 글 모양 목록(`'["auto","strong"]'`)도 정할 수 없음 |
+| AC-ASSIST-003-005의 정하기 규칙 | PASS | 고른 모델 `gone`·`null`·`aut`·`Auto` → 첫 항목, ` auto , other , auto ,` → `["auto","other"]` |
+| M1 끝난 조건: 단위 시험 | PASS | `Test Files 1 passed (1)`, `Tests 51 passed (51)` |
+| M1 끝난 조건: `test:db`에서 새 마이그레이션 적용 | PASS | 전체 실행 `Tests 571 passed (571)`(`test/global-setup.ts`가 마이그레이션 실패 시 중단), 별도 확인에서 `migrate exit=0`과 새 표의 칸·제약 조회 |
+| M1 끝난 조건: typecheck | PASS | 종료 코드 0 |
+| lint 경고 9개 이하 | PASS | 종료 코드 0, `8 problems (0 errors, 8 warnings)`(기준선 8) |
+| 커버리지 하한 | PASS | Statements 80.83%, Branches 75.38%, Functions 86.77%, Lines 83.16% |
+| 새 규칙 모듈 커버리지 85% 이상 | PASS | `runtime/assistant-models.ts` statements 100% (38/38), branches 100% (30/30), functions 100% (13/13), lines 100% (26/26) |
+| Sites·D1 불변 | PASS | `git diff --stat 3778d1ae2c23df34c2225b994ff327e5dc833df0 -- runtime/sites db/schema.ts drizzle` 출력 없음 |
+| 의존성 불변 | PASS | `git diff --stat 3778d1ae2c23df34c2225b994ff327e5dc833df0 -- package.json package-lock.json` 출력 없음 |
+| 규칙 모듈은 가져오기 없이 지울 수 있는 타입 문법만 | PASS | `tsc --erasableSyntaxOnly … runtime/assistant-models.ts` 종료 코드 0, `grep -c "^import"` → `0`, `node -e 'import("./runtime/assistant-models.ts")'` 성공 |
+
+#### 증거 (Evidence)
+
+구현 전 실패(RED). `runtime/assistant-models.ts`가 없는 상태에서 `npx vitest run runtime/assistant-models.test.ts`(`m1-red.txt`):
+
+```
+ FAIL  runtime/assistant-models.test.ts [ runtime/assistant-models.test.ts ]
+Error: Cannot find module './assistant-models' imported from /home/antam2010/workSpace/_myproject/problem-notebook/.claude/worktrees/agent-a79c148c522359056/runtime/assistant-models.test.ts
+ ❯ runtime/assistant-models.test.ts:3:1
+ Test Files  1 failed (1)
+      Tests  no tests
+```
+
+구현 뒤 `npx vitest run runtime/assistant-models.test.ts --coverage --coverage.include=runtime/assistant-models.ts`(`m1-green.txt`, 사례 목록은 `m1-green-verbose.txt`):
+
+```
+ Test Files  1 passed (1)
+      Tests  51 passed (51)
+1 file fully covered.
+```
+
+마이그레이션은 `npm run db:generate:postgres -- --name assistant_models`가 만든 그대로다. 다시 실행하면 `No schema changes, nothing to migrate`(`m1-db-generate.txt`, `m1-db-generate-again.txt`). `drizzle-postgres/0005_assistant_models.sql`:
+
+```sql
+CREATE TABLE "assistant_models" (
+	"owner" text PRIMARY KEY NOT NULL,
+	"allowed" text[] NOT NULL,
+	"selected" text
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_models" ADD CONSTRAINT "assistant_models_owner_users_id_fk" FOREIGN KEY ("owner") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+```
+
+일회용 PG18에서의 별도 확인(`bash .moai/state/verify/SPEC-ASSIST-003/m1-probe.sh`, 결과 `m1-probe.txt`). plan.md §B.3 U2의 postgres.js 쪽을 M1에서 먼저 확인했다. 아래는 발췌이며 `NOT NULL` 제약 두 줄을 뺐다.
+
+```
+migrate exit=0
+column {"column_name":"owner","data_type":"text","udt_name":"text","is_nullable":"NO"}
+column {"column_name":"allowed","data_type":"ARRAY","udt_name":"_text","is_nullable":"NO"}
+column {"column_name":"selected","data_type":"text","udt_name":"text","is_nullable":"YES"}
+constraint {"conname":"assistant_models_owner_users_id_fk","definition":"FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE"}
+constraint {"conname":"assistant_models_pkey","definition":"PRIMARY KEY (owner)"}
+raw {"allowed":["auto","openai/gpt-4o","llama3:8b"],"selected":"strong","type":"text[]","length":3} isArray true
+conditional update rows: member 1 substring 0
+drizzle {"owner":"probe","allowed":["auto","openai/gpt-4o","llama3:8b"],"selected":"llama3:8b"} resolve {"choices":["auto","openai/gpt-4o","llama3:8b"],"model":"llama3:8b"}
+assistant_models rows after account delete 0
+```
+
+마지막 코드 수정 뒤 다시 실행한 품질 확인(`m1-final-coverage.txt`, `m1-final-module-coverage.txt`, `m1-final-typecheck.txt`, `m1-final-lint.txt`). 아래는 발췌다.
+
+```
+test:db coverage exit=0
+ Test Files  18 passed (18)
+      Tests  571 passed (571)
+Statements   : 80.83% ( 793/981 )
+Branches     : 75.38% ( 585/776 )
+Functions    : 86.77% ( 210/242 )
+Lines        : 83.16% ( 642/772 )
+typecheck exit=0
+lint exit=0
+✖ 8 problems (0 errors, 8 warnings)
+```
+
+#### 기준선 (Baseline)
+
+- 사전 점검 수치는 `6f8c20f`의 깨끗한 트리에서 잰 값이다.
+- 위 주장과 마지막 품질 확인은 `6f8c20f`에 M1 변경을 더한 작업 트리에서 쟀고, 그 내용이 M1 커밋이 된다. 별도 확인(`m1-probe.txt`) 뒤의 코드 변경은 `modelWarnings`의 내부 오류 문구 한 줄뿐이며, 그 뒤 타입 지우기 확인과 품질 확인을 다시 돌렸다.
+
+#### MX 태그 (plan.md §I, M1이 만든 파일)
+
+- `runtime/assistant-models.ts`: 파일 머리 `@MX:NOTE`, `resolveModel`에 `@MX:ANCHOR` + `@MX:REASON`, `modelsEndpoint`에 `@MX:NOTE`. 모두 `[AUTO]`와 `@MX:SPEC: SPEC-ASSIST-003`을 달았다.
+- `db/postgres/schema.ts`: 일반 주석(Node 전용 이유, `text[]` 이유).
+- `resolveModel`의 호출자 4곳은 M2와 M4에서 생긴다.
+
+#### 미검증 (Gaps)
+
+- AC의 설정 API·생성 요청·상태 확인(M2), 화면(M3), 관리자 스크립트와 운영 이미지(M4) 부분.
+- `npm run build`, `npm run build:node`, `docker build`는 M1 끝난 조건이 아니어서 실행하지 않았다.
+- 운영 이미지 안에서의 타입 지우기(plan.md §B.3 U4)는 M4의 AC-ASSIST-003-015에서 본다. 이번에는 로컬 Node 24.22.2에서만 확인했다.
+- LSP 진단은 도구가 없어 잡지 못했다.
+- 배포된 LiteLLM의 `GET /v1/models` 응답(U1)은 확인하지 않았다.
+
+#### 남은 위험 (Residual risk)
+
+- LiteLLM 대조는 가짜 `fetch`로만 확인했다. 실제 응답 모양이 `{"data":[{"id":…}]}`와 다르면 이름 대신 `확인하지 못했어요` 경고가 나온다(저장은 막지 않는다).
+- 새 표의 `references` 콜백은 시험에서 실행되지 않아 `db/postgres/schema.ts`의 함수 커버리지는 기준선처럼 0%다. 외래 키는 위 별도 확인의 `pg_constraint`로 보았다.
+- 커밋은 `worktree-agent-a79c148c522359056`에 있다. `worktree-assistant-models`에 반영하려면 fast-forward가 필요하다.
 
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_
+```yaml
+run_status: in-progress        # M1 완료, M2~M4 남음
+milestone_completed: M1
+run_complete_at: pending
+run_commit_sha: pending        # M1 커밋 SHA는 다음 마일스톤에서 채운다
+ac_pass_count: 0               # 인수 기준 15개 중 전체가 끝난 것은 아직 없다
+ac_partial_pass: [AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-014]
+ac_fail_count: 0
+preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
+l44_pre_commit_fetch: "git fetch origin main 뒤 origin/main...HEAD = 0 2"
+l44_post_push_fetch: not-applicable   # 푸시하지 않음
+new_warnings_or_lints_introduced: 0
+cross_platform_build:
+  build_node: not-run-in-m1
+  build_sites: not-run-in-m1
+  docker_build: not-run-in-m1
+total_run_phase_files: 8       # M1 코드·마이그레이션 6개, spec.md 상태 전이, progress.md
+m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 푸시 없음"
+```
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
