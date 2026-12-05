@@ -705,7 +705,7 @@ in-image usage exit=1
 run_status: complete            # M1~M4와 감사 지적 수정 1~4회차 완료, 인수 기준 16개 통과. CI는 푸시 뒤에 돈다
 milestone_completed: M4
 run_complete_at: 2026-12-05T18:49:17+09:00
-run_commit_sha: PENDING-BACKFILL   # 감사 지적 수정 4회차 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다. SHA는 바로 뒤의 작은 커밋에서 채운다
+run_commit_sha: e5c5075            # 감사 지적 수정 4회차 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다
 milestone_commits:
   m1: cd554d0
   m2: 1dd6c06
@@ -714,7 +714,7 @@ milestone_commits:
   audit_fix1: 611d7be
   audit_fix2: 5c6ffc0
   audit_fix3: b8327e4
-  audit_fix4: PENDING-BACKFILL
+  audit_fix4: e5c5075
 ac_pass_count: 16
 ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015, AC-ASSIST-003-016]
 ac_fail_count: 0
