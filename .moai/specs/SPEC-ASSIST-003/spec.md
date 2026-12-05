@@ -1,7 +1,7 @@
 ---
 id: SPEC-ASSIST-003
 title: "계정별 AI 모델 권한 — 관리자 스크립트로 허용 모델 지정, AI 지시문 화면에서 고르기, 생성마다 서버 재확인"
-version: "0.1.3"
+version: "0.1.4"
 status: in-progress
 created: 2026-12-04
 updated: 2026-12-05
@@ -25,6 +25,7 @@ related_specs: [SPEC-ASSIST-001, SPEC-ASSIST-002]
 | 0.1.1 | 2026-12-04 | antam2010 (manager-spec 작성) | 계획 감사 반복 1(FAIL, 0.78) 지적 반영. 결함 번호는 감사 보고서 `.moai/reports/plan-audit/SPEC-ASSIST-003-review-1.md`의 번호로, 이 SPEC의 결정 번호(D13~D27)와 다르다. 결함 1: REQ-ASSIST-003-005·010·011의 뒤 문장을 요구사항 문장 안으로 옮김. 결함 2: REQ-ASSIST-003-008에 폭 860px 이하 목록 보기 조건. 결함 5: REQ-ASSIST-003-004의 보기 출력을 스크립트 환경의 `LITELLM_MODEL` 유무로 나눔. 결함 6: REQ-ASSIST-003-012와 §2의 사진 모델 문장에 AI 모드 조건. 결함 8·10: REQ-ASSIST-003-007에 모델을 정할 수 없는 계정의 빈 목록과 `null`, 로그인하지 않은 읽기의 401. 결함 9: REQ-ASSIST-003-003에 고른 모델을 지운 사실의 출력. 인수 기준과 계획의 수정(결함 3·4·7·11~15)은 acceptance.md, plan.md, progress.md §E.1에 있다. 결함 14는 보고서의 제안 대신 헤드리스 브라우저 확인으로 바꿨다 |
 | 0.1.2 | 2026-12-04 | antam2010 (manager-spec 작성) | 계획 감사 반복 2(PASS, 0.90)가 새로 찾은 결함 N1~N5 반영. 번호는 감사 보고서 `.moai/reports/plan-audit/SPEC-ASSIST-003-review-2.md`의 번호다. N1: REQ-ASSIST-003-008에 "AI 모델"에서 다른 모델을 고르면 곧바로 저장을 요청하고, 고르기 바로 아래 줄에 성공하면 저장 안내를, 실패하면 오류 안내를 보이며 선택을 저장되어 있던 모델로 되돌리는 동작을 넣음. N2: REQ-ASSIST-003-004에서 스크립트 환경에 `LITELLM_MODEL`이 없을 때 이름 대신 출력하는 문구를 `알 수 없어요` 하나로 정함. N4: REQ-ASSIST-003-010과 용어 "허용 모델 목록"에 저장된 목록에서 이름 규칙에 맞지 않는 항목만 버린다는 규칙을 적음. 인수 기준과 계획의 수정(N1은 AC-ASSIST-003-001, N2·N5는 AC-ASSIST-003-002, N3은 AC-ASSIST-003-005, N4는 AC-ASSIST-003-014)은 acceptance.md, plan.md, progress.md §E.1에 있다 |
 | 0.1.3 | 2026-12-04 | antam2010 (manager-spec 작성) | 계획 감사 반복 3(PASS, 0.95)이 새로 찾은 결함 N6~N10 반영. 번호는 감사 보고서 `.moai/reports/plan-audit/SPEC-ASSIST-003-review-3.md`의 번호다. N9: REQ-ASSIST-003-008에서 저장에 실패했을 때 선택을 되돌릴 대상을 "저장되어 있던 모델"에서 "고르기 전의 모델(지금 쓰일 모델)"로 바꿔, 고른 모델이 없는 계정에서도 되돌릴 대상이 정해지게 함. 고른 모델 저장이 400일 때의 응답 문구는 REQ-ASSIST-003-009의 문장을 그대로 두고 plan.md와 AC-ASSIST-003-001에만 적음. 인수 기준과 계획의 수정(N6·N8은 AC-ASSIST-003-001, N7은 인수 기준 공통 전제의 "아래" 판단 규칙, N8·N10은 plan.md §A.2 4번)은 acceptance.md, plan.md, progress.md §E.1에 있다 |
+| 0.1.4 | 2026-12-05 | antam2010 (manager-spec 작성) | run 단계 중 사용자 승인으로 바꿀 파일 범위를 넓힘. 동기화 감사 반복 3(FAIL, 0.84)의 지적 F14 반영. 번호는 감사 보고서 `.moai/reports/sync-audit/SPEC-ASSIST-003-review-3.md`의 번호로, plan.md §B.1의 F14와 다르다. 로그아웃과 로그인이 클라이언트 이동이라 같은 탭에서 계정을 바꿔도 같은 문서가 남는다. 그래서 앞 계정의 모델 저장 응답이 늦으면 새 계정 화면에 앞 계정의 모델 목록·선택·저장 안내가 보이고, 앞 계정이 고른 모델이 새 계정에 저장될 수 있다(REQ-ASSIST-003-008 위반). 사용자 결정(2026-12-05)에 따라 로그인에 성공하면 페이지를 새로 읽도록 `app/login/page.tsx`를 바꿀 파일에 더함(plan.md §A.4, §G R16). 로그인 요청과 세션 처리는 바꾸지 않는다. 요구사항은 그대로이고, 인수 기준 AC-ASSIST-003-016을 더함. 다른 탭에서 계정을 바꾸는 경우는 알려진 한계로 남김. 지적 F15·F16은 요구사항과 인수 기준에 넣지 않고 PR 설명으로 넘김 |
 
 ## §1 개요
 

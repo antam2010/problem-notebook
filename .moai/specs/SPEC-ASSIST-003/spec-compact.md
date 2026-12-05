@@ -55,6 +55,7 @@
 - **AC-ASSIST-003-013** Given 목록 `auto,strong`, 고른 모델 `strong`, 가짜 LiteLLM이 늘 400 / When 1. 정리하기, 2. 관리자가 `… <A> auto` 실행 뒤 A가 1의 실패한 작업을 다시 시도(`action: "resume"`) / Then 1. 생성 요청 1회(`strong`), 다른 모델로 다시 부르지 않음, 작업 실패와 "초안을 만들지 못했어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.", 초안 그대로, 2. 다시 시도의 요청 1회이고 `model`=`auto`, 목록을 바꾼 뒤의 어떤 요청에도 `strong` 없음.
 - **AC-ASSIST-003-014** Given AI 모드, `LITELLM_VISION_MODEL=eye`, A의 행은 빈 목록, D의 행은 규칙에 맞지 않는 이름만(`{"bad name"}`), E의 행은 `{"auto","bad name"}`(고른 모델 없음) / When 1. A와 D가 설정 읽기, 2. 둘 다 사진 없는 정리하기, 3. D가 사진이 있는 정리하기, 4. E가 설정 읽기와 사진 없는 정리하기 / Then 1. 200, 빈 목록, 지금 쓰일 모델 `null`, 2. 2까지 LiteLLM 호출 0회, 두 작업 모두 실패와 같은 안내, 초안 그대로(기본 정리 모드 결과로 바뀌지 않음), 3. 3의 요청 1회이고 `model`=`eye`, 작업 성공, 4. E의 응답은 200, 고를 수 있는 모델 `["auto"]`, 지금 쓰일 모델 `auto`, 4의 생성 요청 1회이고 `model`=`auto`, 작업 성공, `bad name`은 어떤 요청에도 없음.
 - **AC-ASSIST-003-015** Given M4까지 마친 작업 트리 / When 아래 명령 / Then merge-base 대비 `runtime/sites`·`db/schema.ts`·`drizzle` 변경 없음, `npm run build:node`와 `npm run build` 종료 코드 0, `docker build` 뒤 `docker run --rm <이미지> node scripts/set-user-models.mjs`가 사용법 안내와 종료 코드 1(모듈을 찾지 못하는 오류 없음, 인자 검사가 DB 확인보다 먼저).
+- **AC-ASSIST-003-016** Given 운영 이미지로 띄운 앱(AI 모드, `LITELLM_MODEL=auto`), A의 목록 `a-secret,shared,a-extra`, B의 목록 `b-model,shared`(S1b는 B 설정 없음), 둘 다 고른 모델 없음, A가 고르기 전에 시험이 A의 행을 잠가 A의 모델 저장 응답을 붙잡음 / When 헤드리스 크롬 한 탭에서 A가 고르고(S1·S1b·S3은 `a-extra`, S2·S4는 `a-extra` 다음 `shared`) 응답 전에 실제 로그아웃, B가 실제 로그인 양식으로 들어와 AI 지시문을 연 뒤 잠금을 풂(S3은 그 전에 B가 `shared`를 고름, S3·S4는 B 세션의 모델 저장 요청이 네트워크에서 실패) / Then B가 화면을 연 직후와 A의 응답이 온 뒤 모두 선택지에 `a-secret`·`a-extra` 없음(S1b는 고르기 없음), 선택은 `b-model`(S3에서 실패한 B의 고르기도 `b-model`로 돌아감), `저장했어요. 다음 AI 요청부터 써요.` 없음, 안내 줄은 S3의 B 저장 실패 `role="alert"` 하나뿐, 끝난 뒤 B의 행은 처음 그대로(S1b는 행 없음). 확인은 운영 이미지와 실제 브라우저로 `.moai/state/verify/SPEC-ASSIST-003/audit-fix2-account-switch.mjs`의 S1, S1b, S2, S3, S4. 다른 탭에서 계정을 바꾸는 경우는 확인하지 않음(알려진 한계).
 
 ## 바꿀 파일
 
@@ -78,6 +79,7 @@
 | [MODIFY] | `Dockerfile` |
 | [MODIFY] (선택) | `.github/workflows/ci.yml` |
 | [MODIFY] (선택) | `compose.yaml` |
+| [MODIFY] | `app/login/page.tsx` (수정 3회차) |
 
 건드리지 않는 파일은 plan.md §A.5에 있다. 헤드리스 브라우저 확인의 결과와 다시 돌릴 수 있는 사본은 git이 추적하지 않는 `.moai/state/verify/SPEC-ASSIST-003/`에만 둔다(plan.md §D).
 

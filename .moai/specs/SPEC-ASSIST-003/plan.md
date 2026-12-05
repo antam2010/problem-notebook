@@ -177,8 +177,9 @@ API(`runtime/node/prompts.ts`):
 | [MODIFY] | `Dockerfile` | `:17-18` 곁에 COPY 두 줄(스크립트, `runtime/assistant-models.ts`) | M4 |
 | [MODIFY] (선택) | `.github/workflows/ci.yml` | `:91-92` 뒤에 이미지 안 스크립트 사용법 확인 | M4 |
 | [MODIFY] (선택) | `compose.yaml` | `:10` 곁에 스크립트 실행 주석 | M4 |
+| [MODIFY] | `app/login/page.tsx` | 로그인에 성공하면 `router.replace("/")` 대신 `window.location.replace("/")`로 첫 화면을 열어 문서를 새로 읽고, 쓰지 않게 된 `useRouter`를 지운다. 로그인 요청과 세션 처리는 그대로다(§G R16) | 수정 3회차(동기화 감사 F14) |
 
-손으로 쓰는 파일은 13개(선택 포함 15개)이고, drizzle-kit이 만드는 파일이 3개다. 만들어지는 파일은 설계 판단을 담지 않으므로 Tier M으로 판단했다(`spec-workflow.md`의 Tier 기준은 지침이다).
+손으로 쓰는 파일은 수정 3회차에 더한 `app/login/page.tsx`를 포함해 14개(선택 포함 16개)이고, drizzle-kit이 만드는 파일이 3개다. 만들어지는 파일은 설계 판단을 담지 않으므로 Tier M으로 판단했다(`spec-workflow.md`의 Tier 기준은 지침이다).
 
 ### A.5 PRESERVE 목록 (건드리지 않는 파일)
 
@@ -306,6 +307,7 @@ P-1에서 다시 확인할 기호다.
 | AC-ASSIST-003-013 | DB 시험(가짜 LiteLLM 400, 목록을 줄인 뒤 다시 시도) | 시험 출력 |
 | AC-ASSIST-003-014 | DB 시험(설정 읽기, 빈 목록, 규칙에 맞지 않는 이름만 있는 목록, 맞는 이름과 맞지 않는 이름이 섞인 목록, 사진 작업) | 시험 출력 |
 | AC-ASSIST-003-015 | `git diff --stat`, 두 빌드, `docker build`와 `docker run` | 명령과 출력, 종료 코드 |
+| AC-ASSIST-003-016 | 운영 이미지와 실제 브라우저(헤드리스 크롬)로 돌리는 계정 전환 확인. `.moai/state/verify/SPEC-ASSIST-003/audit-fix2-account-switch.mjs`의 장면 S1, S1b, S2, S3, S4 | 스크립트가 같은 폴더에 남기는 `audit-fix2-account-switch-<이름>.txt`의 장면별 결과 |
 
 품질 게이트 명령이다.
 
@@ -382,6 +384,7 @@ P-1에서 다시 확인할 기호다.
 | R13 | 로컬에서 DB 시험이 건너뛰어진다 | 통과처럼 보이지만 확인되지 않았다 | 실제 DB에서 돈 결과만 증거로 인정한다(`test/global-setup.ts:41-52`). 로컬은 `npm run test:db`(`package.json:17`, `scripts/test-db.sh`)가 임시 PG18 컨테이너를 띄운다. 오케스트레이터가 로컬에 Docker 29.9.1(데몬 연결됨)과 Node v24.22.2가 있다고 알렸다 |
 | R14 | `/v1` 주소 규칙이 두 곳에 생긴다 | 한쪽만 고치면 주소가 어긋난다 | 모델 목록 주소 함수에 `chatEndpoint`(`runtime/assistant-generate.ts:29`)와 맞춰야 한다는 `@MX:NOTE`를 단다 |
 | R15 | 번호가 SPEC-ASSIST-001의 `REQ-ASSIST-003`과 헷갈린다 | 추적이 엉킨다 | 이 SPEC은 `REQ-ASSIST-003-NNN`과 `AC-ASSIST-003-NNN` 꼴만 쓴다. `grep -E 'REQ-ASSIST-003-[0-9]{3}'`으로 이 SPEC 것만 찾는다 |
+| R16 | 같은 탭에서 계정을 바꾸는 동안 앞 계정의 모델 저장이 응답을 기다린다(동기화 감사 반복 3의 F14) | 로그아웃과 로그인이 클라이언트 이동이라 문서가 남아, 새 계정 화면에 앞 계정의 모델 목록·선택·저장 안내가 보이고 앞 계정이 고른 모델이 새 계정에 저장될 수 있다 | 사용자 결정(2026-12-05): 로그인에 성공하면 `window.location.replace("/")`로 페이지를 새로 읽는다(§A.4, AC-ASSIST-003-016). 다른 탭에서 계정을 바꾸는 경우는 알려진 한계로 남긴다 |
 
 피해야 할 방식:
 

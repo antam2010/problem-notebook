@@ -1,6 +1,6 @@
 # SPEC-ASSIST-003 인수 기준
 
-> 요구사항(spec.md §3)은 GEARS 형식이고, 이 문서는 그 요구사항을 확인하는 인수 기준을 Given/When/Then으로 적는다. 인수 기준은 15개이며, 한 기준 안의 여러 경우는 1, 2 같은 번호나 `a`, `b` 같은 꼬리표로 나눴다.
+> 요구사항(spec.md §3)은 GEARS 형식이고, 이 문서는 그 요구사항을 확인하는 인수 기준을 Given/When/Then으로 적는다. 인수 기준은 16개이며, 한 기준 안의 여러 경우는 1, 2 같은 번호나 `a`, `b` 같은 꼬리표로 나눴다. AC-ASSIST-003-016만 확인 스크립트의 장면 이름(S1 등)을 그대로 쓴다.
 
 ## 시험 대역과 공통 전제
 
@@ -206,6 +206,22 @@
   - `docker build -t pn-check .` 뒤 `docker run --rm pn-check node scripts/set-user-models.mjs`는 사용법 안내를 출력하고 종료 코드 1로 끝나며, 모듈을 찾지 못했다는 오류가 없다. 인자 검사가 DB 연결 확인보다 먼저다(`scripts/create-user.mjs:53-54`와 같은 순서).
 - **확인 방법**: 로컬 명령(Docker와 Node 24가 있는 환경). CI의 이미지 안 확인(`ci.yml:91-92` 뒤)은 선택이다.
 
+### AC-ASSIST-003-016 — 같은 탭에서 계정을 바꿀 때 (REQ-ASSIST-003-008)
+
+- **Given** 운영 이미지(`docker build`)로 띄운 앱이 임시 PG18 컨테이너와 가짜 LiteLLM 서버에 연결되어 있고, 앱 환경은 AI 모드이며 `LITELLM_MODEL=auto`다. 계정 A와 B는 `scripts/create-user.mjs`로 만든다. 관리자 스크립트로 A의 허용 모델 목록은 `a-secret,shared,a-extra`로, B의 목록은 `b-model,shared`로 정하고(S1b에서는 B의 목록을 정하지 않는다), 둘 다 고른 모델은 없다. 헤드리스 크롬의 한 탭(넓은 화면 1280px)에서 A가 실제 로그인 양식으로 들어와 AI 지시문 화면을 연다. A가 고르기 전에 시험은 다른 DB 연결에서 A의 행을 잠가(`select … for update`) A의 모델 저장 응답이 오지 않게 붙잡아 둔다.
+- **When** 장면마다 A가 "AI 모델"에서 아래처럼 고르고, 그 저장 응답이 오기 전에 같은 탭에서 실제 로그아웃 버튼을 누른다. 이어서 B가 실제 로그인 양식으로 들어와 AI 지시문 화면을 열고, 시험이 잠금을 풀어 A의 저장 응답이 오게 한다.
+  - S1: A가 `a-extra`를 고른다.
+  - S1b: S1과 같다(B에는 관리자 설정이 없다).
+  - S2: A가 `a-extra`를 고르고 이어서 `shared`를 고른다.
+  - S3: S1과 같고, 잠금을 풀기 전에 B가 `shared`를 고른다. B의 세션에서 나가는 모델 저장 요청은 네트워크에서 실패하게 한다.
+  - S4: S2와 같고, B의 세션에서 나가는 모델 저장 요청은 네트워크에서 실패하게 한다.
+- **Then** 다섯 장면 모두 아래가 성립한다. 화면은 B가 AI 지시문 화면을 연 직후와, 잠금을 풀어 A의 저장 응답이 온 뒤에 본다.
+  - B 화면의 "AI 모델" 선택지에 A에게만 허용된 이름(`a-secret`, `a-extra`)이 없다. S1b에서는 "AI 모델" 고르기가 없다.
+  - S1b를 뺀 네 장면에서 B 화면의 선택된 값은 `b-model`이다. S3에서 B가 고른 `shared`는 저장에 실패해 `b-model`로 돌아간다.
+  - B 화면의 "AI 모델" 안내 줄에 A가 고른 모델의 저장 결과가 없다. `저장했어요. 다음 AI 요청부터 써요.`는 어느 장면에도 보이지 않고, 안내 줄은 S3에서 B가 고른 `shared`의 저장 실패를 알리는 `role="alert"` 줄 하나만 있다. 다른 장면에는 안내 줄이 없다.
+  - 장면이 끝났을 때 DB의 B 행은 처음과 같다(목록 `b-model,shared`, 고른 모델 없음). S1b에서는 B의 행이 생기지 않는다.
+- **확인 방법**: 운영 이미지와 실제 브라우저(헤드리스 크롬)로 돌리는 확인. `.moai/state/verify/SPEC-ASSIST-003/audit-fix2-account-switch.mjs`의 장면 S1, S1b, S2, S3, S4를 따른다. 장면마다 `RESULT` 줄이 `A-only model names on B's screen=no; B's row changed=no`이고, B 화면 줄과 `rows after` 줄이 위 기대와 같아야 한다. 다른 탭에서 계정을 바꾸는 경우는 확인하지 않는다(알려진 한계, plan.md §G R16).
+
 ## 경계 상황
 
 - 공백·빈 항목·중복이 섞인 목록 ` auto , other , auto ,` → `auto,other`로 저장한다(앞뒤 공백 제거, 빈 항목 버림, 같은 이름은 처음 것만 남기므로 `other,auto`가 되지 않는다). AC-ASSIST-003-005의 1번이 확인한다.
@@ -233,7 +249,7 @@
 
 ## 완료 정의
 
-1. 인수 기준 15개가 모두 통과하고, 증거가 progress.md §E.2에 명령과 출력으로 남는다. DB가 필요한 기준은 실제 PG18에서 돈 결과다.
+1. 인수 기준 16개가 모두 통과하고, 증거가 progress.md §E.2에 명령과 출력으로 남는다. DB가 필요한 기준은 실제 PG18에서 돈 결과다.
 2. 품질 게이트를 모두 통과하고 CI가 녹색이다.
 3. plan.md §I의 MX 태그를 달고 보고한다.
 4. spec.md §6의 문서 반영이 sync 단계에서 끝난다.
@@ -249,7 +265,7 @@
 | REQ-ASSIST-003-005 | AC-ASSIST-003-006, AC-ASSIST-003-008 |
 | REQ-ASSIST-003-006 | AC-ASSIST-003-009 |
 | REQ-ASSIST-003-007 | AC-ASSIST-003-001, AC-ASSIST-003-003, AC-ASSIST-003-007, AC-ASSIST-003-011, AC-ASSIST-003-014 |
-| REQ-ASSIST-003-008 | AC-ASSIST-003-001, AC-ASSIST-003-004 |
+| REQ-ASSIST-003-008 | AC-ASSIST-003-001, AC-ASSIST-003-004, AC-ASSIST-003-016 |
 | REQ-ASSIST-003-009 | AC-ASSIST-003-001, AC-ASSIST-003-007 |
 | REQ-ASSIST-003-010 | AC-ASSIST-003-001, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-013, AC-ASSIST-003-014 |
 | REQ-ASSIST-003-011 | AC-ASSIST-003-005, AC-ASSIST-003-007, AC-ASSIST-003-013, AC-ASSIST-003-014 |
