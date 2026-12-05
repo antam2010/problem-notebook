@@ -22,8 +22,8 @@ type ModelSave = { notice: Notice; models?: Models };
 // 지시문 저장과 모델 저장에 함께 쓰는 안내다.
 const savedNotice = "저장했어요. 다음 AI 요청부터 써요.";
 
-// @MX:WARN: [AUTO] 모델 저장의 순서를 모듈의 가변 값으로 관리한다. 어느 화면에서 골랐든 한 번에 하나씩 보내고, 보낼 차례에 더 새 선택이 있으면 보내지 않는다.
-// @MX:REASON: 저장은 화면을 벗어나도 이어진다. 화면마다 따로 두면 벗어난 화면의 대기 선택이나 늦게 처리된 앞선 저장이 새 선택보다 뒤에 서버에 남는다.
+// @MX:WARN: [AUTO] 모델 저장의 순서를 모듈의 가변 값으로 관리한다. 어느 화면에서 골랐든 한 번에 하나씩 보내고, 보낼 차례에 더 새 선택이 있거나 로그인 화면(/login)이면 보내지 않는다.
+// @MX:REASON: 저장은 화면을 벗어나도 이어진다. 화면마다 따로 두면 벗어난 화면의 대기 선택이나 늦게 처리된 앞선 저장이 새 선택보다 뒤에 서버에 남는다. 이 값은 계정을 모르므로 /login에서는 보내지 않아야 로그아웃한 계정의 대기 선택이 다음에 로그인한 계정의 세션으로 저장되지 않는다. 로그인 뒤 문서를 새로 읽어도 새 문서가 열리기 전까지 앞 문서는 돈다.
 // @MX:SPEC: SPEC-ASSIST-003
 // latestPick은 마지막으로 고른 것이고 done은 그 저장이 끝났는지다. modelSaves는 지금까지 줄 세운 저장의 끝이다.
 // 브라우저에서 고를 때만 바뀌고, 새로고침하면 처음으로 돌아간다.
@@ -170,6 +170,7 @@ export default function PromptSettings() {
     modelSaves = modelSaves.then(async (earlier) => {
       const waited = queued ? earlier : undefined;
       if (latestPick !== pick) return waited;
+      if (window.location.pathname === "/login") return waited;
       const save = await saveModel(model);
       pick.done = true;
       // 실패해 받은 값이 없으면 기다린 앞선 저장이 받은 서버 값을 쓴다. 앞선 저장이 성공했으면 서버에는 그 값이 있다.

@@ -26,7 +26,7 @@ export default function LoginPage() {
       body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
     }).catch(() => null);
     if (response?.ok) {
-      // @MX:NOTE: [AUTO] router.replace로 되돌리지 않는다. 클라이언트 이동은 같은 문서가 남아, 같은 탭의 앞 계정이 응답을 기다리던 모델 저장이 새 계정 화면에 보이거나 새 계정에 저장될 수 있다. 그래서 문서를 새로 읽어 첫 화면을 연다.
+      // @MX:NOTE: [AUTO] router.replace로 되돌리지 않는다. 클라이언트 이동은 같은 문서가 남아 앞 계정 화면의 상태(응답을 기다리는 모델 저장과 그 결과)가 새 계정 화면에 보인다. 그래서 문서를 새로 읽어 첫 화면을 연다. 새로 읽기만으로는 앞 계정의 대기 모델 선택이 새 세션으로 나가는 것을 막지 못한다(새 문서가 열리기 전까지 앞 문서가 돈다). 그 선택은 app/prompt-settings.tsx가 /login에서 보내지 않는다.
       // @MX:SPEC: SPEC-ASSIST-003
       window.location.replace("/");
       return;
