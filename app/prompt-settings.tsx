@@ -13,6 +13,12 @@ const guides: Record<ModuleId, { title: string; use: string; warn?: string }> = 
   term: { title: "용어", use: "용어와 뜻을 뽑을 때 써요." },
 };
 
+// 고를 수 있는 모델과 지금 쓰일 모델. 읽기와 저장 응답에만 있고 되돌리기(DELETE) 응답에는 없다.
+type Models = { choices: string[]; selected: string | null };
+type Settings = { prompts: PromptOverrides; models?: Models };
+// 지시문 저장과 모델 저장에 함께 쓰는 안내다.
+const savedNotice = "저장했어요. 다음 AI 요청부터 써요.";
+
 // 860px 이하에서 연 상세는 주소(#prompts)는 그대로 두고 방문 기록에 { promptDetail: id }로만 남긴다.
 // 뒤로·앞으로 가기와 새로고침 뒤에 그 값을 읽고, 모르는 값이면 목록으로 본다.
 function historyDetail(): ModuleId | null {
@@ -38,9 +44,11 @@ export default function PromptSettings() {
   // saved는 서버에 저장한 값, edits는 아직 저장하지 않은 입력이다.
   const [saved, setSaved] = useState<PromptOverrides | null>(null);
   const [edits, setEdits] = useState<PromptOverrides>({});
+  const [models, setModels] = useState<Models | null>(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ id: ModuleId; text: string; failed?: boolean } | null>(null);
+  const [modelResult, setModelResult] = useState<{ text: string; failed?: boolean } | null>(null);
   // 860px 이하에서 상세로 연 지시문. null이면 목록이다. 861px 이상에서는 CSS가 이 값을 쓰지 않아 지금처럼 네 카드가 모두 보인다.
   // 처음 값은 방문 기록에서 읽어, 다른 화면에서 뒤로 오거나 새로고침해도 보던 상세가 그대로 열린다.
   const [openId, setOpenId] = useState<ModuleId | null>(() => typeof window === "undefined" ? null : historyDetail());
@@ -48,8 +56,9 @@ export default function PromptSettings() {
 
   async function load() {
     try {
-      const { prompts } = await apiRequest<{ prompts: PromptOverrides }>("prompts");
-      setSaved(prompts);
+      const settings = await apiRequest<Settings>("prompts");
+      setSaved(settings.prompts);
+      setModels(settings.models ?? null);
       setLoadError("");
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "지시문을 불러오지 못했어요.");
@@ -83,16 +92,41 @@ export default function PromptSettings() {
 
   const forget = (id: ModuleId) => setEdits((previous) => ({ ...previous, [id]: undefined }));
 
+  // 저장·되돌리기 응답을 반영한다. 되돌리기 응답에는 models가 없어 앞서 받은 값을 그대로 둔다.
+  function apply(settings: Settings) {
+    setSaved(settings.prompts);
+    if (settings.models) setModels(settings.models);
+  }
+
   async function send(id: ModuleId, method: "PATCH" | "DELETE", prompt?: string) {
     setBusy(true);
     setResult(null);
     try {
-      const { prompts } = await apiRequest<{ prompts: PromptOverrides }>("prompts", method, { moduleId: id, prompt });
-      setSaved(prompts);
+      apply(await apiRequest<Settings>("prompts", method, { moduleId: id, prompt }));
       forget(id);
-      setResult({ id, text: method === "PATCH" ? "저장했어요. 다음 AI 요청부터 써요." : "기본값으로 되돌렸어요." });
+      setResult({ id, text: method === "PATCH" ? savedNotice : "기본값으로 되돌렸어요." });
     } catch (error) {
       setResult({ id, text: error instanceof Error ? error.message : "저장하지 못했어요.", failed: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // @MX:NOTE: [AUTO] "AI 모델" 고르기는 고를 수 있는 모델이 2개 이상일 때만 보이고, 고르면 바로 저장한다. 서버가 저장할 때와 작업마다 다시 확인하므로 화면의 값은 믿지 않는다.
+  // @MX:SPEC: SPEC-ASSIST-003
+  // 실패하면 서버 안내를 보이고 고르기 전의 모델(지금 쓰일 모델)로 되돌린다.
+  // 저장하는 동안 고르기를 disabled로 잠그면 초점이 body로 빠져 키보드로 고르던 자리를 잃는다. 잠그지 않고 그동안의 변경만 버린다.
+  async function pickModel(before: Models, model: string) {
+    if (busy) return;
+    setBusy(true);
+    setModelResult(null);
+    setModels({ ...before, selected: model });
+    try {
+      apply(await apiRequest<Settings>("prompts", "PATCH", { model }));
+      setModelResult({ text: savedNotice });
+    } catch (error) {
+      setModels(before);
+      setModelResult({ text: error instanceof Error ? error.message : "저장하지 못했어요.", failed: true });
     } finally {
       setBusy(false);
     }
@@ -142,6 +176,14 @@ export default function PromptSettings() {
   // 목록(ul)과 [목록] 버튼은 860px 이하에서만 보인다. 카드는 늘 네 개 모두 그려 두고 CSS가 data-view·data-open으로 숨긴다.
   return <div className="prompt-settings" data-view={openId ? "detail" : "list"}>
     <p className="prompt-note">지시문을 바꾸면 AI 결과가 달라질 수 있어요. 결과가 이상하면 ‘기본값으로 되돌리기’를 눌러 주세요. 바꾼 지시문은 내 계정에만 적용돼요.</p>
+    {models && models.choices.length >= 2 && <div className="prompt-model">
+      <label>AI 모델
+        <select value={models.selected ?? ""} onChange={(event) => void pickModel(models, event.target.value)}>
+          {models.choices.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      {modelResult && <p className={modelResult.failed ? "form-error" : "study-message"} role={modelResult.failed ? "alert" : "status"}>{modelResult.text}</p>}
+    </div>}
     <ul className="prompt-list">
       {moduleIds.map((id) => <li key={id}>
         <button type="button" className="prompt-row" id={"prompt-row-" + id} onClick={() => open(id)}>

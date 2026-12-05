@@ -293,28 +293,116 @@ lint exit=0
 - 상태 확인 캐시의 키는 모델 이름뿐이다. 실행 중에 `LITELLM_BASE_URL`이나 키가 바뀌면 최대 30초 동안 앞선 결과가 남는다(지금 동작과 같다).
 - 상태 확인이 계정 설정을 DB에서 읽으므로 DB 오류가 나면 상태 요청도 실패한다. 로그인 확인이 이미 DB를 읽는다.
 
+### M3 — AI 지시문 화면 (2026-12-05, manager-develop, cycle_type ddd)
+
+#### 시작 확인과 U6
+
+- `git rev-parse --show-toplevel` → 이 에이전트의 작업 트리, `git rev-parse --short HEAD` → `1dd6c06`. M2 커밋은 오케스트레이터가 `worktree-assistant-models`에 fast-forward하고 typecheck 0, lint 0, 590/590, Sites 빌드 0을 다시 확인했다.
+- esbuild: `node_modules/.bin/esbuild --version` → `0.28.2`.
+- 헤드리스 크롬: `~/.cache/ms-playwright/chromium_headless_shell-1254/…`만으로는 시작하지 못했다(종료 127, `libnspr4.so`·`libnss3.so`·`libnssutil3.so`·`libasound.so.2` 없음). 이 컴퓨터에 앞선 세션이 풀어 둔 같은 라이브러리와 한글 글꼴(`/home/antam2010/workSpace/_myproject/problem-notebook/.moai/state/verify/6a1b65cd/`의 `libs/root/usr/lib/x86_64-linux-gnu`, `fonts/NotoSansKR-VF.ttf`)을 읽기만 해서 `LD_LIBRARY_PATH`와 임시 글꼴 폴더로 넘기면 `HeadlessChrome/158.0.8127.18`이 정상 동작했다. SPEC-ASSIST-002의 구동 스크립트도 `LD_LIBRARY_PATH`와 `XDG_DATA_HOME`을 넘겼다. 새로 내려받거나 설치한 것은 없다. 크롬의 `HOME`·설정·프로필은 임시 폴더에 두었다.
+
+#### ANALYZE · PRESERVE
+
+- 지시문 카드(`.editor`)는 860px 이하 목록 보기에서 숨으므로, 고르기는 카드가 아닌 별도 블록(`.prompt-model`)이어야 한다. 선택 상자 모양은 `.editor select` 규칙에, 상세 보기의 숨김은 `globals.css`의 `:is(...)` 목록에 있다.
+- 구현 전 확인(RED, `m3-browser-check-red.txt`): `checks=33 failed=23`. 통과한 10개는 지금 동작(카드 4개, 390px 목록·상세 전환, 지시문 저장과 되돌리기)과 고르기가 없어 "보이지 않음"인 검사였고, 고르기에 관한 검사는 모두 실패했다.
+
+#### IMPROVE
+
+1. 첫 구현: `checks=33 failed=1`. 더한 키보드 검사에서, 저장하는 동안 고르기를 `disabled`로 잠그면 초점이 `body`로 빠졌다. 잠그지 않고 저장 중의 변경만 버리게 고치고, 800ms 늦은 저장 중에 다시 바꾸는 장면(검사 2개)을 더했다.
+2. 첫 lint에서 경고가 8개 → 9개(`app/prompt-settings.tsx`의 `react-hooks/exhaustive-deps`)가 되어, 마운트 효과가 부르는 `load`는 setter만 쓰고 `apply`는 저장·되돌리기 응답에만 쓰게 고쳤다. 8개로 돌아왔다.
+3. 마지막 코드로 화면 확인을 다시 돌려 `checks=35 failed=0`.
+
+#### 주장 (Claim)
+
+| 항목 | 상태 | 실제 출력 (`m3-browser-check.txt`) |
+|---|---|---|
+| AC-ASSIST-003-001 화면: 넓은 화면(1280px) | PASS | 고르기 보임, 고르기 전 선택 `auto`(첫 항목 `strong`), 선택지 순서 `["strong","auto"]` |
+| AC-ASSIST-003-001 화면: 저장 성공(200) | PASS | `PATCH=1`, 본문 `{"model":"strong"}`뿐, 고르기 아래 `role="status"` 줄 `저장했어요. 다음 AI 요청부터 써요.`(간격 13px), 선택 `strong` |
+| AC-ASSIST-003-001 화면: 저장 실패(400) | PASS | `PATCH=1`, 본문 같음, `role="alert"` 줄 `고를 수 없는 모델이에요.`(간격 13px), 아래 `role="status"` 줄 없음, 선택 다시 `auto` |
+| AC-ASSIST-003-001 화면: 390px | PASS | 목록 보기에서 보이고(안내 줄 13px 아래), 상세 보기에서 고르기와 안내 줄이 보이지 않음 |
+| AC-ASSIST-003-004 화면 | PASS | 모델 하나: 1280px과 390px 목록 보기 모두 보이지 않음. 서버 부분은 M2에서 통과했으므로 AC-ASSIST-003-004 전체 통과 |
+| REQ-ASSIST-003-008의 1개 이하 | PASS | 빈 목록(AI 꺼짐)에서도 보이지 않음 |
+| 되돌리기 응답에 `models`가 없어도 유지 | PASS | 지시문 저장·되돌리기 뒤에도 선택지 `["strong","auto"]`와 선택 `auto` |
+| 저장 중 다시 바꾸기, 키보드 초점 | PASS | 저장 중 `ArrowDown`은 보내지 않음(`PATCH=1`), 초점은 고르기에 남음 |
+| M3 끝난 조건: 화면 확인 | PASS | 마지막 줄 `checks=35 failed=0` |
+| M3 끝난 조건: `npm run lint` / `npm run typecheck` | PASS | 종료 코드 0, `8 problems (0 errors, 8 warnings)`, 바뀐 파일의 지적 없음 / 종료 코드 0 |
+| 회귀: `npm run test:db -- --coverage` | PASS | `Tests 590 passed (590)`, 81.49 / 76.15 / 87.09 / 83.77(M2와 같음) |
+| 회귀: `npm run build:node`, `npm run build` | PASS | 둘 다 종료 코드 0(`m3-build-node.txt`, `m3-build-sites.txt`) |
+| Sites·D1·의존성 불변 | PASS | `git diff --stat 3778d1ae2c23df34c2225b994ff327e5dc833df0 -- runtime/sites db/schema.ts drizzle package.json package-lock.json` 출력 없음 |
+
+#### 증거 (Evidence)
+
+- 다시 돌릴 수 있는 사본: `.moai/state/verify/SPEC-ASSIST-003/m3-browser-check.mjs`. 저장소 루트에서 `timeout 180 node .moai/state/verify/SPEC-ASSIST-003/m3-browser-check.mjs`. 이번에는 임시 폴더(`TMPDIR`)에 복사해 실행했고, 시험 페이지도 그 폴더에 묶었다. 스크립트는 120초 제한과 신호 처리로 크롬(프로세스 묶음)과 가짜 서버를 스스로 끝내며, 실행 뒤 남은 프로세스와 임시 폴더는 0개였다.
+- 방법: 실제 `app/prompt-settings.tsx`와 `app/globals.css`, 앱과 같은 틀(`.shell`·`.workspace`)을 esbuild로 묶은 페이지, 받은 요청의 방식과 본문을 기록하는 가짜 `/api/prompts`, Node 내장 `WebSocket`의 CDP, `Emulation`으로 1280px·390px. 고르기는 실제 화살표 키 입력으로 했다. 보임은 `getBoundingClientRect()` 너비·높이가 0보다 큼, "아래"는 줄의 `top` − 고르기의 `bottom`이 0~48px이다.
+- 결과(`m3-browser-check.txt`) 발췌:
+
+```
+# 브라우저 HeadlessChrome/158.0.8127.18, 폭 1280px·390px(Emulation), 가짜 /api/prompts, 실제 서버·DB 없음
+PASS [AC-001] 200 장면: PATCH 본문은 {"model":"strong"}뿐 [body={"model":"strong"}]
+PASS [AC-001] 200 장면: 고르기 아래 role="status" 줄(48px 이내)의 글자가 "저장했어요. 다음 AI 요청부터 써요." [[{"text":"저장했어요. 다음 AI 요청부터 써요.","gap":13}]]
+PASS [AC-001] 400 장면: 고르기 아래 role="alert" 줄(48px 이내)의 글자가 "고를 수 없는 모델이에요." [[{"text":"고를 수 없는 모델이에요.","gap":13}]]
+PASS [AC-001] 400 장면: 고르기 아래 role="status" 줄은 보이지 않는다 [[]]
+PASS [AC-001] 400 장면: 선택은 다시 auto [value=auto]
+PASS [AC-001] 390px 상세 보기: "AI 모델" 고르기가 보이지 않는다
+PASS [AC-004] 390px 목록 보기: 모델이 하나면 "AI 모델" 고르기가 보이지 않는다
+checks=35 failed=0
+```
+
+- 구현 전(`m3-browser-check-red.txt`) 발췌:
+
+```
+FAIL [AC-001] 1280px(200 장면): "AI 모델" 고르기가 보인다
+FAIL [AC-001] 200 장면: strong을 고르면 /api/prompts PATCH가 1회 [PATCH=0]
+FAIL [AC-001] 400 장면: 고르기 아래 role="alert" 줄(48px 이내)의 글자가 "고를 수 없는 모델이에요." [[]]
+checks=33 failed=23
+```
+
+- 화면 사진(눈으로 확인): `.moai/state/verify/SPEC-ASSIST-003/m3-shots/`의 넓은 화면(고르기 전·성공·실패), 390px 목록·상세. 고르기는 안내 문단과 같은 폭이고 기존 선택 상자와 같은 모양이며, 결과 줄이 바로 아래에 있다.
+
+#### 기준선 (Baseline)
+
+- 비교 기준은 `1dd6c06`이다. 위 값은 `1dd6c06`에 M3 변경을 더한 작업 트리에서 쟀고, 그 내용이 M3 커밋이 된다.
+
+#### MX 태그 (plan.md §I)
+
+- `app/prompt-settings.tsx`: "AI 모델" 고르기를 처리하는 `pickModel`에 `@MX:NOTE`(`[AUTO]`, `@MX:SPEC: SPEC-ASSIST-003`).
+
+#### 미검증 (Gaps)
+
+- 실제 휴대폰, Safari, Firefox에서는 확인하지 않았다(plan.md §B.3 U3). 폭만 흉내 냈다.
+- 화면 확인은 가짜 서버를 썼다. 실제 서버·DB와 묶은 브라우저 확인은 하지 않았고, 서버 계약은 M2의 DB 시험이 맡는다.
+- 화면 읽기 프로그램이 결과 줄을 읽어 주는지는 확인하지 않았다(`role`만 확인).
+- 관리자 스크립트와 운영 이미지(M4), `docker build`.
+
+#### 남은 위험 (Residual risk)
+
+- 화면 확인을 다시 돌리려면 위 라이브러리·글꼴 폴더가 남아 있어야 한다. 없어지면 `CHROME_LIBS`와 `KOREAN_FONT`를 맞춰야 한다.
+- 저장하는 동안의 변경은 알림 없이 버려진다(보통 저장 한 번의 짧은 동안).
+- 키보드 고르기는 Linux 헤드리스 크롬에서만 확인했다. 화살표 키 동작은 운영체제마다 다르다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: in-progress        # M1·M2 완료, M3·M4 남음
-milestone_completed: M2
+run_status: in-progress        # M1~M3 완료, M4 남음
+milestone_completed: M3
 run_complete_at: pending
-run_commit_sha: pending        # M2 커밋 SHA는 다음 마일스톤에서 채운다
+run_commit_sha: pending        # M3 커밋 SHA는 다음 마일스톤에서 채운다
 milestone_commits:
   m1: cd554d0
-ac_pass_count: 6
-ac_pass: [AC-ASSIST-003-003, AC-ASSIST-003-007, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-014]
-ac_partial_pass: [AC-ASSIST-003-001, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-013]
+  m2: 1dd6c06
+ac_pass_count: 7
+ac_pass: [AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-007, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-014]
+ac_partial_pass: [AC-ASSIST-003-001, AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-013]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "M2: git fetch origin main 뒤 origin/main...HEAD = 0 3"
+l44_pre_commit_fetch: "M3: git fetch origin main 뒤 origin/main...HEAD = 0 4"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
-  build_node: pass             # M2 트리, 추가 확인
-  build_sites: pass            # M2 끝난 조건
+  build_node: pass             # M3 트리
+  build_sites: pass            # M3 트리
   docker_build: not-run        # M4
-total_run_phase_files: 14      # M1 8개 + M2 코드·시험 6개(progress.md는 한 번만 셈)
+total_run_phase_files: 16      # M1 8개 + M2 6개 + M3 화면·스타일 2개(progress.md는 한 번만 셈)
 m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 푸시 없음"
 ```
 
