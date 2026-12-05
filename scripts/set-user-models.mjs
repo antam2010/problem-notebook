@@ -39,8 +39,10 @@ if (list) {
 }
 
 async function show(tx, owner) {
-  // 손으로 쓴 SQL의 NULL 원소는 드라이버가 글 "NULL"로 읽으므로 SQL에서 지운다(runtime/node/prompts.ts의 modelSetting과 같다).
-  const [row] = await tx`select array_remove(allowed, null) as allowed, selected from assistant_models where owner = ${owner}`;
+  // 손으로 쓴 SQL의 NULL 원소는 드라이버가 글 "NULL"로 읽으므로 SQL에서 지운다. array_remove가 오류를 내는 다차원 배열은
+  // null로 읽어 쓸 모델이 없게 한다(runtime/node/prompts.ts의 modelSetting과 같다).
+  const [row] = await tx`select case when coalesce(array_ndims(allowed), 1) = 1 then array_remove(allowed, null) end as allowed, selected
+    from assistant_models where owner = ${owner}`;
   const { choices, model } = resolveModel(row, fallback);
   if (!row) return ["관리자 설정이 없어 기본 모델(LITELLM_MODEL)을 써요.", `지금 쓰일 모델: ${model ?? unknownName}`];
   return [

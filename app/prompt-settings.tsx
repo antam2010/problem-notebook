@@ -17,8 +17,30 @@ const guides: Record<ModuleId, { title: string; use: string; warn?: string }> = 
 type Models = { choices: string[]; selected: string | null };
 type Settings = { prompts: PromptOverrides; models?: Models };
 type Notice = { text: string; failed?: boolean };
+// 모델 저장 한 번의 결과. models는 서버에서 받은 값이 있을 때만 있다.
+type ModelSave = { notice: Notice; models?: Models };
 // 지시문 저장과 모델 저장에 함께 쓰는 안내다.
 const savedNotice = "저장했어요. 다음 AI 요청부터 써요.";
+
+// @MX:WARN: [AUTO] 모델 저장의 순서를 모듈의 가변 값으로 관리한다. 어느 화면에서 골랐든 한 번에 하나씩 보내고, 보낼 차례에 더 새 선택이 있으면 보내지 않는다.
+// @MX:REASON: 저장은 화면을 벗어나도 이어진다. 화면마다 따로 두면 벗어난 화면의 대기 선택이나 늦게 처리된 앞선 저장이 새 선택보다 뒤에 서버에 남는다.
+// @MX:SPEC: SPEC-ASSIST-003
+// latestPick은 마지막으로 고른 것이고 done은 그 저장이 끝났는지다. modelSaves는 지금까지 줄 세운 저장의 끝이다.
+// 브라우저에서 고를 때만 바뀌고, 새로고침하면 처음으로 돌아간다.
+let latestPick = { model: "", done: true };
+let modelSaves: Promise<ModelSave | undefined> = Promise.resolve(undefined);
+
+// 모델 저장 한 번. 던지지 않는다.
+async function saveModel(model: string): Promise<ModelSave> {
+  try {
+    const { models } = await apiRequest<Settings>("prompts", "PATCH", { model });
+    return { notice: { text: savedNotice }, models };
+  } catch (error) {
+    // 400이면 관리자가 허용 목록을 바꿨을 수 있어 설정을 다시 읽는다. 다시 읽지 못하면 models를 비워 앞서 받은 값을 두게 한다.
+    const reread = error instanceof RequestError && error.status === 400 ? await apiRequest<Settings>("prompts").catch(() => null) : null;
+    return { notice: { text: error instanceof Error ? error.message : "저장하지 못했어요.", failed: true }, models: reread?.models };
+  }
+}
 
 // 860px 이하에서 연 상세는 주소(#prompts)는 그대로 두고 방문 기록에 { promptDetail: id }로만 남긴다.
 // 뒤로·앞으로 가기와 새로고침 뒤에 그 값을 읽고, 모르는 값이면 목록으로 본다.
@@ -52,15 +74,15 @@ export default function PromptSettings() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ id: ModuleId; text: string; failed?: boolean } | null>(null);
   const [modelResult, setModelResult] = useState<Notice | null>(null);
-  // 모델 저장은 한 번에 하나만 보낸다. latestPick은 마지막으로 고른 것(고를 때마다 새 객체)이고, savingModel은 저장을 보내는 중인지다.
-  const latestPick = useRef({ model: "" });
-  const savingModel = useRef(false);
   // 860px 이하에서 상세로 연 지시문. null이면 목록이다. 861px 이상에서는 CSS가 이 값을 쓰지 않아 지금처럼 네 카드가 모두 보인다.
   // 처음 값은 방문 기록에서 읽어, 다른 화면에서 뒤로 오거나 새로고침해도 보던 상세가 그대로 열린다.
   const [openId, setOpenId] = useState<ModuleId | null>(() => typeof window === "undefined" ? null : historyDetail());
   const resultLine = useRef<HTMLParagraphElement>(null);
 
   async function load() {
+    // 앞선 화면에서 고른 모델의 저장이 남아 있는지는 읽기를 보내기 전에 본다.
+    const pick = latestPick;
+    const pending = pick.done ? null : modelSaves;
     try {
       const settings = await apiRequest<Settings>("prompts");
       setSaved(settings.prompts);
@@ -68,7 +90,18 @@ export default function PromptSettings() {
       setLoadError("");
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "지시문을 불러오지 못했어요.");
+      return;
     }
+    if (!pending || latestPick !== pick) return;
+    // 남은 저장이 끝날 때까지 그 선택을 보이고, 끝나면 서버 값에 맞춰 결과를 알린다. 그사이 이 화면에서 다시 고르면 그 저장이 맞춘다.
+    // 받은 models가 없으면(실패) 다시 읽는다. 그 앞의 저장이 서버 값을 바꿨을 수 있다.
+    setPicked(pick.model);
+    const save = await pending;
+    const next = save?.models ?? (await apiRequest<Settings>("prompts").catch(() => null))?.models;
+    if (latestPick !== pick) return;
+    if (next) setModels(next);
+    setPicked(null);
+    setModelResult(save?.notice ?? null);
   }
 
   useEffect(() => {
@@ -101,10 +134,18 @@ export default function PromptSettings() {
   async function send(id: ModuleId, method: "PATCH" | "DELETE", prompt?: string) {
     setBusy(true);
     setResult(null);
+    const pick = latestPick;
+    const idle = pick.done;
     try {
-      // 지시문 요청의 응답에서는 지시문만 반영한다. models는 모델 저장만 바꿔, 늦게 온 지시문 응답이 새로 고른 모델을 덮지 않는다.
-      const { prompts } = await apiRequest<Settings>("prompts", method, { moduleId: id, prompt });
-      setSaved(prompts);
+      const settings = await apiRequest<Settings>("prompts", method, { moduleId: id, prompt });
+      setSaved(settings.prompts);
+      // 응답의 models(관리자가 바꾼 목록)는 보낼 때 남은 모델 저장이 없었고 그 뒤로 새로 고르지 않았을 때만 반영한다.
+      // 그 밖에는 늦게 온 지시문 응답이 새로 고른 모델을 덮을 수 있다. 되돌리기 응답에는 models가 없다.
+      if (settings.models && idle && latestPick === pick) {
+        setModels(settings.models);
+        // 목록이 하나로 줄면 고르기와 함께 앞선 모델 안내도 감춘다.
+        if (settings.models.choices.length < 2) setModelResult(null);
+      }
       forget(id);
       setResult({ id, text: method === "PATCH" ? savedNotice : "기본값으로 되돌렸어요." });
     } catch (error) {
@@ -114,42 +155,33 @@ export default function PromptSettings() {
     }
   }
 
-  // 모델 저장 한 번. models를 서버 값으로 맞추고 결과 안내를 돌려준다. 던지지 않는다.
-  async function saveModel(model: string): Promise<Notice> {
-    try {
-      const settings = await apiRequest<Settings>("prompts", "PATCH", { model });
-      if (settings.models) setModels(settings.models);
-      return { text: savedNotice };
-    } catch (error) {
-      // 400이면 관리자가 허용 목록을 바꿨을 수 있어 설정을 다시 읽는다. 다시 읽지 못하면 앞서 받은 값을 둔다.
-      if (error instanceof RequestError && error.status === 400) {
-        const reread = await apiRequest<Settings>("prompts").catch(() => null);
-        if (reread?.models) setModels(reread.models);
-      }
-      return { text: error instanceof Error ? error.message : "저장하지 못했어요.", failed: true };
-    }
-  }
-
   // @MX:NOTE: [AUTO] "AI 모델" 고르기는 고를 수 있는 모델이 2개 이상일 때만 보이고, 고르면 바로 저장한다. 서버가 저장할 때와 작업마다 다시 확인하므로 화면의 값은 믿지 않는다.
   // @MX:SPEC: SPEC-ASSIST-003
   // 지시문 저장과 따로 보내 지시문 카드를 잠그지 않고, 고르기도 disabled로 잠그지 않는다(초점이 body로 빠진다).
   // 앞선 모델 저장 중에 다시 고르면(처음 값으로 돌아온 경우도) 그 저장 뒤에 마지막 것을 보낸다. 결과 안내는 마지막 저장의 것만 보이고,
-  // 끝나면 선택은 서버에서 받은 지금 쓰일 모델이다(실패하면 고르기 전의 모델, 400이면 다시 읽은 값).
-  async function pickModel(model: string) {
+  // 끝나면 선택은 서버에서 받은 지금 쓰일 모델이다(실패하면 고르기 전이나 앞서 저장한 모델, 400이면 다시 읽은 값).
+  function pickModel(model: string) {
+    const pick = { model, done: false };
+    // 앞선 저장이 남아 있으면 그 뒤에 보낸다. 그 저장은 벗어난 화면에서 고른 것일 수 있다.
+    const queued = !latestPick.done;
+    latestPick = pick;
     setPicked(model);
     setModelResult(null);
-    latestPick.current = { model };
-    if (savingModel.current) return;
-    savingModel.current = true;
-    let sent: { model: string };
-    let notice: Notice;
-    do {
-      sent = latestPick.current;
-      notice = await saveModel(sent.model);
-    } while (latestPick.current !== sent);
-    savingModel.current = false;
-    setPicked(null);
-    setModelResult(notice);
+    modelSaves = modelSaves.then(async (earlier) => {
+      const waited = queued ? earlier : undefined;
+      if (latestPick !== pick) return waited;
+      const save = await saveModel(model);
+      pick.done = true;
+      // 실패해 받은 값이 없으면 기다린 앞선 저장이 받은 서버 값을 쓴다. 앞선 저장이 성공했으면 서버에는 그 값이 있다.
+      const next = { notice: save.notice, models: save.models ?? waited?.models };
+      // 그사이 다시 골랐어도 서버에서 받은 값은 반영한다.
+      if (next.models) setModels(next.models);
+      if (latestPick === pick) {
+        setPicked(null);
+        setModelResult(next.notice);
+      }
+      return next;
+    });
   }
 
   function reset(id: ModuleId) {
@@ -199,7 +231,7 @@ export default function PromptSettings() {
     {/* 고르기는 2개 이상일 때만 보인다. 다시 읽은 뒤 하나만 남아도 방금 받은 안내 줄은 남긴다. */}
     {models && (models.choices.length >= 2 || modelResult) && <div className="prompt-model">
       {models.choices.length >= 2 && <label>AI 모델
-        <select value={picked ?? models.selected ?? ""} onChange={(event) => void pickModel(event.target.value)}>
+        <select value={picked ?? models.selected ?? ""} onChange={(event) => pickModel(event.target.value)}>
           {models.choices.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>}

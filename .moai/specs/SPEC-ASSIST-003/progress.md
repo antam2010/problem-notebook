@@ -550,24 +550,75 @@ in-image usage exit=1
 - 겹침 시험은 PostgreSQL이 행 잠금을 먼저 기다린 쪽에 먼저 주는 것에 기댄다(세 번 연속 통과).
 - 미룬 지적: F4(연결이 끊기면 영어 `Failed to fetch`), F6(AI 모드 판단 중복), F8(가입되지 않은 이메일에도 LiteLLM 조회), F9(특정 잘못된 `DATABASE_URL`에서 끝나지 않음), F10(정할 수 없는 계정의 상태 확인이 사진 요청도 막음).
 
+### 사후 감사 지적 수정 2회차, 마지막 (2026-12-05, manager-develop, cycle_type ddd)
+
+- 재감사(sync-auditor, `.moai/reports/sync-audit/SPEC-ASSIST-003-review-2.md`, 대상 `a2c2b12`)는 PASS 0.94이고, 1회차가 만든 부작용 F11·F12·F13을 선택 지적으로 새로 적었다. 사용자의 자율 진행 아래 오케스트레이터가 1회차가 만든 회귀를 고치기로 했다. F4·F6·F8·F9·F10은 계속 미룬다.
+- 시작 확인: `git rev-parse --show-toplevel` → 이 에이전트의 작업 트리, `git rev-parse --short HEAD` → `a2c2b12`.
+
+#### 재현 (고치기 전)
+
+- F11(`fix2-db-red.txt`): `Tests 2 failed | 44 passed (46)`, `PostgresError: removing elements from multidimensional arrays is not supported`.
+- F12·F13(`fix2-browser-red.txt`): `checks=67 failed=10`. 감사 V5와 같은 `server=other screen=strong`, 돌아온 화면에 대기 선택이 안 보임, 벗어난 동안 실패한 저장의 안내가 없음, 줄거나 바뀐 목록이 반영되지 않음. 1회차의 54개 검사는 모두 통과했다.
+- 보존 확인(`fix2-browser-round1.txt`): 새로 더한 F1·F3 장면 4개(재감사 V1·V2·V3·V8)를 `a2c2b12`의 화면에 돌렸다. `checks=71 failed=10`이고 실패는 F12·F13뿐이다.
+- 수정 중 발견(`fix2-browser-red-cross.txt`, 2회차 첫 수정 판 기준): 앞선 화면의 저장이 성공한 뒤 돌아온 화면의 선택이 400이 아닌 오류로 실패하면 `server=strong screen=auto`였다. 장면을 더해 `checks=72 failed=1`을 본 뒤 고쳤다.
+
+#### 수정
+
+| 지적 | 수정 | 파일 |
+|---|---|---|
+| F11 | 설정 읽기와 스크립트 보기를 `case when coalesce(array_ndims(allowed), 1) = 1 then array_remove(allowed, null) end`로 읽는다. 다차원은 null이 되어 1회차 전처럼 쓸 모델이 없다. 1차원의 NULL 제거(F2)는 그대로이고 마이그레이션은 없다. 2차원 목록 DB 시험 2건을 더했다 | `runtime/node/prompts.ts`, `scripts/set-user-models.mjs`, `runtime/node/assistant-models.db.test.ts` |
+| F12 | 마지막 선택과 저장 줄을 모듈에 둔다(`@MX:WARN`). 어느 화면에서 골랐든 한 번에 하나씩 보내고, 차례가 왔을 때 더 새 선택이 있으면 보내지 않는다. 저장이 남은 채 돌아온 화면은 그 선택을 보이고, 끝나면 서버 값과 결과 안내를 맞춘다. 실패해 받은 값이 없는 저장은 기다린 앞선 저장의 서버 값을 쓴다 | `app/prompt-settings.tsx` |
+| F13 | 지시문 저장 응답의 models는 보낼 때 남은 모델 저장이 없었고 그 뒤로 새로 고르지 않았을 때 반영한다(되돌리기 응답에는 models가 없다). 목록이 하나로 줄면 고르기와 앞선 모델 안내를 함께 감춘다 | `app/prompt-settings.tsx` |
+
+지시보다 좁힌 점: 지시의 조건("그 지시문 요청 뒤에 모델 저장이 시작되지 않았을 때")에 "보낼 때 남은 모델 저장이 없었을 때"를 더했다. 먼저 보낸 모델 저장이 남아 있으면 늦은 지시문 응답이 저장 전 값을 담아 새 선택을 덮을 수 있다(`[F13] 모델 저장이 남아 있을 때 보낸 …` 장면). 1회차 기록의 "지시문 저장 응답은 이제 모델 목록을 새로 고치지 않는다"는 위험은 F13으로 없어졌다.
+
+#### 확인 (수정 커밋 내용)
+
+| 확인 | 상태 | 실제 출력 (파일) |
+|---|---|---|
+| `npm run lint` | PASS | 종료 0, `8 problems (0 errors, 8 warnings)`, 바뀐 파일의 지적 없음 (`fix2-lint.txt`) |
+| `npm run typecheck` | PASS | 종료 0 (`fix2-typecheck.txt`) |
+| 모델 DB 시험 3회 연속 | PASS | `Tests 46 passed (46)` × 3 (`fix2-db-green-1~3.txt`). 이 뒤로 서버 코드는 바뀌지 않았다 |
+| `npm run test:db -- --coverage` | PASS | `Test Files 19 passed (19)`, `Tests 620 passed (620)`, 81.51 / 76.15 / 87.09 / 83.79, `runtime/assistant-models.ts`·`node/prompts.ts` 100% (`fix2-coverage.txt`) |
+| 화면 확인 | PASS | `checks=72 failed=0` (`fix2-browser-check.txt`, 사진 `fix2-shots/`). 다시 돌리기: `timeout 220 node .moai/state/verify/SPEC-ASSIST-003/fix2-browser-check.mjs` |
+| `npm run build:node` / `npm run build` | PASS | 둘 다 종료 0 |
+| `docker build -t pn-check .` / 이미지 안 사용법 | PASS | 종료 0 / 종료 1, `사용법: …`, 모듈 오류·경고 0줄 |
+| 이미지 안 흐름 | PASS | `m4-image-flow.sh pn-check` 종료 0, 비밀값 0건, 남은 컨테이너·네트워크 0 (`fix2-image-flow.txt`). 끝난 뒤 `docker rmi pn-check`, 남은 `pn-check` 이미지 0 |
+| Sites·의존성·마이그레이션 | PASS | merge-base `3778d1ae…` 대비 `runtime/sites db/schema.ts drizzle package.json package-lock.json` diff 없음, `a2c2b12` 대비 `drizzle-postgres db package.json package-lock.json` diff 없음 |
+
+#### 미검증 (Gaps)
+
+- 화면 확인은 가짜 서버를 썼다. 실제 서버와 묶은 브라우저 확인, 실제 휴대폰·Safari·Firefox·화면 읽기, 두 탭 동시 사용은 확인하지 않았다.
+- F11의 2차원 목록은 로컬 DB 시험으로만 확인했고 운영 이미지 안에서는 돌리지 않았다. 2차원 목록에 `{model}` 저장을 보내는 경우는 확인하지 않았다(화면에는 고르기가 없다).
+- 로그아웃 뒤 같은 탭에서 다른 계정으로 로그인하는 경우는 장면이 없다(아래 위험은 코드로 본 것이다).
+- 푸시하지 않아 CI는 돌지 않았다.
+
+#### 남은 위험 (Residual risk)
+
+- 앞선 모델 저장이 끝까지 답하지 않으면, 다시 연 화면의 새 선택은 그 요청이 실패로 끝날 때까지 보내지지 않고 안내 없이 선택된 것처럼 보인다. 새로고침하면 서버 값이 보인다.
+- 계정 전환: 로그아웃과 로그인이 `router.replace`라(`app/notebook.tsx`, `app/login/page.tsx`) 모듈 값이 남는다. 답하지 않는 모델 저장이 있는 동안 로그아웃하고 같은 탭에서 다른 계정으로 로그인하면, 대기 선택이 새 계정의 세션으로 보내질 수 있고(1회차 코드부터), 2회차부터는 새 계정 화면에 앞 계정의 대기 선택이 잠깐 보일 수 있다. 서버는 새 계정의 허용 목록 안에서만 저장한다. 고치려면 `app/notebook.tsx`를 바꿔야 해(plan.md §A.4 밖) 이번에는 고치지 않았다. 후속 후보다.
+- 서버가 저장했는데 응답만 끊기면 같은 화면은 이전 모델을 보인다.
+- 400 뒤에 남은 모델이 하나면 고르기가 사라져 키보드 초점은 문서로 돌아간다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: complete            # M1~M4와 감사 지적 수정 1회차 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
+run_status: complete            # M1~M4와 감사 지적 수정 1·2회차 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
 milestone_completed: M4
-run_complete_at: 2026-12-05T14:39:42+09:00
-run_commit_sha: 611d7be            # 감사 지적 수정 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다
+run_complete_at: 2026-12-05T16:00:24+09:00
+run_commit_sha: PENDING-BACKFILL   # 감사 지적 수정 2회차 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다. SHA는 바로 뒤의 작은 커밋에서 채운다
 milestone_commits:
   m1: cd554d0
   m2: 1dd6c06
   m3: debbc3a
   m4: 386ef6c
   audit_fix1: 611d7be
+  audit_fix2: PENDING-BACKFILL
 ac_pass_count: 15
 ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "감사 수정 1회차: git fetch origin main 뒤 origin/main...HEAD = 0 7"
+l44_pre_commit_fetch: "감사 수정 2회차: git fetch origin main 뒤 origin/main...HEAD = 0 9"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
@@ -575,7 +626,7 @@ cross_platform_build:
   build_sites: pass
   docker_build: pass              # pn-check, AC-ASSIST-003-015
 total_run_phase_files: 20         # plan.md §A.4의 18개(생성 3개, 선택 2개 포함) + spec.md + progress.md
-m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 커밋 하나, run_commit_sha를 채우는 작은 커밋, 푸시 없음"
+m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 회차마다 커밋 하나, run_commit_sha를 채우는 작은 커밋, 푸시 없음"
 ```
 
 ## §E.4 Sync-phase Audit-Ready Signal

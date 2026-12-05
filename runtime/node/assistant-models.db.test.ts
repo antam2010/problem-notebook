@@ -645,7 +645,7 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
     });
   });
 
-  describe("손으로 쓴 SQL의 NULL 원소", { timeout: 30_000 }, () => {
+  describe("손으로 쓴 SQL의 NULL 원소와 다차원 배열", { timeout: 30_000 }, () => {
     // 드라이버는 text[]의 SQL NULL 원소를 글 "NULL"로 읽는다. 앱과 스크립트는 SQL에서 지우고 읽어야 한다.
     async function accountWithList(list: string) {
       const mine = await account();
@@ -690,6 +690,24 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
 
       expect(await modelsOf(await GET())).toEqual({ choices: ["NULL"], selected: "NULL" });
       expect(script([mine.email]).output).toMatch(/^지금 쓰일 모델: NULL$/m);
+    });
+
+    // array_remove는 다차원 배열에서 오류를 낸다. 읽기는 오류 없이 지나가고 쓸 수 있는 모델이 없어야 한다.
+    it.each(["array[array['auto'], array['strong']]", "array[array['auto'], array[null]]"])("다차원 목록 %s은 오류 없이 쓸 수 있는 모델이 없다", async (list) => {
+      aiMode("base");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const mine = await accountWithList(list);
+      const litellm = fakeLiteLLM();
+
+      expect(await modelsOf(await GET())).toEqual({ choices: [], selected: null });
+      expect(await modelsOf(await patch({ moduleId: "exam", prompt: "새 지시" }))).toEqual({ choices: [], selected: null });
+      expect(await (await assistantRead("?status")).json()).toEqual({ ai: true, up: false });
+      expectFailed(await organize());
+      expect(litellm.calls).toEqual([]);
+      const view = script([mine.email]);
+      expect(view.status).toBe(0);
+      expect(view.output).toMatch(/^허용 모델: 없음$/m);
+      expect(view.output).toContain("지금 쓰일 모델: 정할 수 없어요");
     });
   });
 });
