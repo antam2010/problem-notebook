@@ -442,6 +442,7 @@ checks=33 failed=23
 | AC-ASSIST-003-013 | PASS | `✓ AC-013: LiteLLM이 거절하면…`, `✓ AC-013 2번: 목록을 줄인 뒤 실패한 작업을 다시 시도하면 새 목록의 모델로 한 번만 부른다` |
 | AC-ASSIST-003-014 | PASS | `✓ AC-014: 정할 수 없는 계정은 빈 목록이고…` |
 | AC-ASSIST-003-015 | PASS | Sites diff 출력 없음, 두 빌드 종료 코드 0, `docker build`와 이미지 안 사용법(위 품질 게이트) |
+| AC-ASSIST-003-016 | PASS | 수정 3회차에서 더한 기준이며 그 트리에서 확인. 운영 이미지·실브라우저의 `audit-fix2-account-switch.mjs` S1·S1b·S2·S3·S4 모두 `RESULT … names on B's screen=no; B's row changed=no`, Then 조항 `checks=31 failed=0`(`fix3-ac016-green.txt`, 아래 수정 3회차) |
 
 #### MX 태그 보고 (plan.md §I)
 
@@ -600,13 +601,60 @@ in-image usage exit=1
 - 서버가 저장했는데 응답만 끊기면 같은 화면은 이전 모델을 보인다.
 - 400 뒤에 남은 모델이 하나면 고르기가 사라져 키보드 초점은 문서로 돌아간다.
 
+### 사후 감사 지적 수정 3회차 (2026-12-05, manager-develop, cycle_type ddd)
+
+- 동기화 감사 반복 3(`.moai/reports/sync-audit/SPEC-ASSIST-003-review-3.md`, 대상 `9c51bfa`)은 FAIL(0.84)이었다. F14: 같은 탭에서 계정을 바꾸면 앞 계정의 모델 저장 상태가 새 계정에 보이고 새 계정에 저장될 수 있다(REQ-ASSIST-003-008).
+- 사용자 승인 범위 확장(2026-12-05, `7a6f787`, spec 0.1.4): plan.md §A.4에 `app/login/page.tsx`, acceptance.md에 AC-ASSIST-003-016. 결정: 로그인에 성공하면 페이지를 새로 읽는다. F15·F16은 PR 설명으로 넘기고 고치지 않는다.
+- 시작 확인: `git rev-parse --short HEAD` → `9c51bfa`, 작업 트리 깨끗. `git merge --ff-only worktree-assistant-models` → `7a6f787`(SPEC 문서 4개만 바뀜).
+
+#### 재현 (고치기 전)
+
+- `7a6f787`(코드는 `9c51bfa`와 같음)로 만든 운영 이미지에 감사 스크립트를 돌렸다(`audit-fix2-account-switch-fix3-red.txt`). 다섯 장면 모두 AC-ASSIST-003-016에 어긋났다. S1·S1b·S3·S4는 B 화면에 A의 목록이 보였고, S1·S1b·S2에는 "저장했어요" 줄이 보였으며, S2는 B 행에 `selected=shared`가 저장됐다. 다섯 장면 모두 `same document after sign-out and login: true`였다.
+- Then 조항 확인(`fix3-ac016-then.mjs`가 감사 출력을 읽기만 한다): 재현 출력 `checks=31 failed=22`(`fix3-ac016-red.txt`).
+
+#### 수정
+
+| 지적 | 수정 | 파일 |
+|---|---|---|
+| F14 | 로그인에 성공하면 `router.replace("/")` 대신 `window.location.replace("/")`로 첫 화면을 열어 문서를 새로 읽는다. 쓰지 않게 된 `useRouter`를 지웠고, 되돌리지 말아야 할 까닭을 `@MX:NOTE`(`@MX:SPEC`)로 적었다. 로그인 요청, 세션 처리, 설정 화면, 런타임 코드는 그대로다 | `app/login/page.tsx` |
+
+#### 확인 (수정 커밋 내용)
+
+| 확인 | 상태 | 실제 출력 (파일) |
+|---|---|---|
+| AC-ASSIST-003-016 (운영 이미지 `pn-fix3-green`, 실브라우저) | PASS | 다섯 장면 모두 `RESULT … names on B's screen=no; B's row changed=no`, `same document … false`. S1·S2·S3·S4의 B 화면은 선택지 `["b-model","shared"]`에 선택 `b-model`(잠금 전후), S1b는 고르기 없음. 안내 줄은 S3의 `alert: Failed to fetch`(B가 고른 `shared`, `intercepted: failed {"model":"shared"}`) 하나뿐. 끝난 뒤 B 행 `b-model,shared selected=-`, S1b `no row`. `fix3-ac016-green.txt`: `checks=31 failed=0` |
+| 로그인 실패·성공 경로 (같은 이미지) | PASS | 틀린 비밀번호: `/login`에 남고 서버 안내가 `role="alert"`로 보이며 버튼이 다시 활성, 문서 그대로. 맞는 비밀번호: `/` 노트 화면, 문서를 새로 읽음, 방문 기록 항목 수 그대로. `checks=6 failed=0` (`fix3-login-check.txt`, 사진 `fix3-login-wrong.png`) |
+| `npm run lint` | PASS | 종료 0, `8 problems (0 errors, 8 warnings)`, `app/login` 지적 없음 (`fix3-lint.txt`) |
+| `npm run typecheck` | PASS | 종료 0 (`fix3-typecheck.txt`) |
+| `npm run test:db -- --coverage` | PASS | `Test Files 19 passed (19)`, `Tests 620 passed (620)`, 81.51 / 76.15 / 87.09 / 83.79 (`fix3-coverage.txt`). `app/login/page.test.ts` 2/2 (`fix3-login-test.txt`) |
+| `npm run build:node` / `npm run build` | PASS | 둘 다 종료 0 |
+| `docker build` / 이미지 안 사용법 | PASS | 종료 0 / 종료 1, `사용법: …`, 모듈 오류·경고 0줄 |
+| 이미지 안 흐름 | PASS | `m4-image-flow.sh pn-fix3-green` 종료 0, 비밀값 0건 (`fix3-image-flow.txt`) |
+| Sites·D1·의존성·마이그레이션 | PASS | merge-base `3778d1ae…` 대비 `runtime/sites db/schema.ts drizzle package.json package-lock.json` diff 없음, `9c51bfa` 대비 `drizzle-postgres db runtime package.json package-lock.json app/prompt-settings.tsx app/notebook.tsx` diff 없음 |
+| 정리 | 완료 | 만든 이미지 `pn-fix3-red`·`pn-fix3-green` 삭제. `pn` 이미지·`pn-` 컨테이너·네트워크 0, 임시 폴더 0 |
+
+#### 미검증 (Gaps)
+
+- 다른 탭에서 계정을 바꾸는 경우는 확인하지 않았다(AC-ASSIST-003-016 범위 밖).
+- 로그인 뒤 [뒤로] 가기, 실제 휴대폰·Safari·Firefox는 확인하지 않았다. Sites 판은 빌드만 했다.
+- 설정 화면 코드는 바뀌지 않아 `fix2-browser-check.mjs`는 다시 돌리지 않았다.
+- 푸시하지 않아 CI는 돌지 않았다.
+
+#### 남은 위험 (Residual risk)
+
+- 알려진 한계: 다른 탭에서 계정을 바꾸면 앞 탭의 대기 선택이 새 계정의 쿠키로 나갈 수 있다(plan.md §G R16, 감사의 코드 확인).
+- 알려진 한계(PR 설명으로 넘김): F15(응답 없는 저장 하나가 같은 탭의 이후 모델 저장을 막고 고른 값이 안내 없이 보임), F16(2차원·하한 지정 목록의 원소로 `PATCH {model}`을 보내면 200과 빈 목록이 응답되고 `selected`에 저장).
+- 로그인 응답을 받은 뒤 새 문서가 열리기 전의 짧은 사이에는 앞 문서의 스크립트가 아직 돈다. 그 사이에 앞 계정의 보류 요청이 끝나면 대기 선택이 새 세션으로 나갈 수 있다. 코드로 본 추정이며 재현하지 않았다.
+- 로그아웃 때 대기 중이던 선택(S2·S4의 `shared`)은 보내지 않고 버려진다. 앞 계정이 같은 탭에서 다시 로그인해도 같다.
+- `app/login/page.test.ts`의 `next/navigation` 대역은 이제 쓰이지 않는다. plan.md §A.4 밖이라 그대로 두었다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: complete            # M1~M4와 감사 지적 수정 1·2회차 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
+run_status: complete            # M1~M4와 감사 지적 수정 1·2·3회차 완료, 인수 기준 16개 통과. CI는 푸시 뒤에 돈다
 milestone_completed: M4
-run_complete_at: 2026-12-05T16:00:24+09:00
-run_commit_sha: 5c6ffc0            # 감사 지적 수정 2회차 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다
+run_complete_at: 2026-12-05T17:59:56+09:00
+run_commit_sha: PENDING-BACKFILL   # 감사 지적 수정 3회차 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다. SHA는 바로 뒤의 작은 커밋에서 채운다
 milestone_commits:
   m1: cd554d0
   m2: 1dd6c06
@@ -614,18 +662,19 @@ milestone_commits:
   m4: 386ef6c
   audit_fix1: 611d7be
   audit_fix2: 5c6ffc0
-ac_pass_count: 15
-ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015]
+  audit_fix3: PENDING-BACKFILL
+ac_pass_count: 16
+ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015, AC-ASSIST-003-016]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "감사 수정 2회차: git fetch origin main 뒤 origin/main...HEAD = 0 9"
+l44_pre_commit_fetch: "감사 수정 3회차: git fetch origin main 뒤 origin/main...HEAD = 0 12"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
   build_node: pass
   build_sites: pass
-  docker_build: pass              # pn-check, AC-ASSIST-003-015
-total_run_phase_files: 20         # plan.md §A.4의 18개(생성 3개, 선택 2개 포함) + spec.md + progress.md
+  docker_build: pass              # pn-fix3-green(확인 뒤 삭제), AC-ASSIST-003-015
+total_run_phase_files: 21         # plan.md §A.4의 19개(생성 3개, 선택 2개, 수정 3회차의 app/login/page.tsx 포함) + spec.md + progress.md
 m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 회차마다 커밋 하나, run_commit_sha를 채우는 작은 커밋, 푸시 없음"
 ```
 

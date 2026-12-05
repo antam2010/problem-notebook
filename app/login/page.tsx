@@ -1,7 +1,6 @@
 "use client";
 
 import { BookOpen } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 // 서버가 내려 준 HTML은 화면 스크립트가 연결되기 전에도 제출할 수 있는 모양이다.
@@ -12,7 +11,6 @@ const subscribe = () => () => undefined;
 const useConnected = () => useSyncExternalStore(subscribe, () => true, () => false);
 
 export default function LoginPage() {
-  const router = useRouter();
   const connected = useConnected();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +26,9 @@ export default function LoginPage() {
       body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
     }).catch(() => null);
     if (response?.ok) {
-      router.replace("/");
+      // @MX:NOTE: [AUTO] router.replace로 되돌리지 않는다. 클라이언트 이동은 같은 문서가 남아, 같은 탭의 앞 계정이 응답을 기다리던 모델 저장이 새 계정 화면에 보이거나 새 계정에 저장될 수 있다. 그래서 문서를 새로 읽어 첫 화면을 연다.
+      // @MX:SPEC: SPEC-ASSIST-003
+      window.location.replace("/");
       return;
     }
     const result = await response?.json().catch(() => null) as { error?: string } | null | undefined;
