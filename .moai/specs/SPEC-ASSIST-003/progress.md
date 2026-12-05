@@ -734,7 +734,7 @@ m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 회�
 
 ```yaml
 sync_complete_at: 2026-12-05T20:20:54+09:00
-sync_commit_sha: pending-backfill-sync-commit
+sync_commit_sha: 1fe5b3a937bc5893db5961a2893c78d693d64abb
 sync_parent_sha: 4e00e927e894cf8e28f1048a9272596ca2c1e1e4
 sync_status: audit-ready
 b12_self_test_a: "grep -c 'SPEC-ASSIST-003' CHANGELOG.md → 0(exit 1). 중복 없이 새로 적음"
