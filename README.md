@@ -19,6 +19,7 @@
 - 첫 계정은 로그인 도입 전에 저장한 데이터를 이어받습니다.
 - 5번 틀리면 15분 동안 잠기고, 로그인은 30일 동안 유지됩니다.
 - 로그인 쿠키에 `Secure`가 붙으므로, 다른 기기에서 접속할 때는 HTTPS를 써야 합니다.
+- 로그인에 성공하면 페이지를 새로 읽어 첫 화면을 엽니다. 같은 탭에서 계정을 바꿀 때 앞 계정의 화면 상태를 새 계정 화면에 남기지 않기 위해서입니다. 앞 계정에서 저장 차례를 기다리던 [AI 모델](#계정별-ai-모델) 선택은 로그인 화면에서 보내지 않습니다.
 
 ChatGPT Sites는 ChatGPT 로그인을 사용합니다.
 
@@ -134,13 +135,45 @@ CI(`.github/workflows/ci.yml`)는 `main` push와 pull request마다 `npm ci` →
 | 설정 | 값 |
 | --- | --- |
 | `LITELLM_BASE_URL` | 앱 컨테이너 또는 Pod에서 접근할 수 있는 LiteLLM 주소. 예시 `http://litellm:4000` |
-| `LITELLM_MODEL` | 문제노트에서 사용할 LiteLLM 모델 별칭 |
-| `LITELLM_API_KEY` | 해당 모델이 허용된 문제노트 전용 키. 키 인증을 사용하는 경우 설정 |
-| `LITELLM_VISION_MODEL` | 사진에서 글자를 알아볼 수 있는 모델 별칭. 선택 사항 |
+| `LITELLM_MODEL` | 기본 모델. 관리자 설정이 없는 계정이 쓰는 LiteLLM 모델 별칭 |
+| `LITELLM_API_KEY` | 기본 모델, 사진 모델, 관리자가 계정에 정하는 모델이 모두 허용된 문제노트 전용 키. 키 인증을 사용하는 경우 설정 |
+| `LITELLM_VISION_MODEL` | 사진에서 글자를 알아볼 수 있는 모델 별칭. 모든 계정이 함께 씀. 선택 사항 |
 
 대화, 사진, 원문과 등록 초안은 앱 DB에 저장합니다. LiteLLM 연결이 없는 환경과 ChatGPT Sites에서는 붙여넣기 원문을 기본 규칙으로 나누는 모드를 제공합니다. 시험과 강의, 문제는 미리 확인한 항목을 한 트랜잭션으로 저장합니다.
 
 원문을 붙여넣고 "정리하기"를 한 번 누르면 강의 노트, 용어, 문제를 한꺼번에 나눠 결과 화면에 보여 줍니다. 시험은 원문이 시험을 분명히 밝힐 때만 만듭니다. 원문에 용어 뜻이나 문제 답이 없으면 모델이 채우고, 채운 값에는 "AI가 채움" 표시가 붙으니 저장하기 전에 확인하거나 고치세요. 결과가 나온 뒤에는 "다시 요청" 메뉴에서 용어만 다시, 문제 답 채우기, 강의 노트만 다시, 직접 입력 가운데 하나를 골라 이어서 요청할 수 있습니다. 모델이 연결되지 않은 기본 정리 모드에서는 "정리하기"가 단순한 규칙으로 원문을 나누며, "다시 요청"은 쓸 수 없습니다.
+
+### 계정별 AI 모델
+
+관리자는 계정마다 쓸 수 있는 텍스트 모델을 정할 수 있습니다. 미니서버(Node.js)에만 있는 기능이며, ChatGPT Sites는 그대로입니다.
+
+- 관리자 설정이 없는 계정은 기본 모델(`LITELLM_MODEL`)을 씁니다.
+- 관리자 설정이 있는 계정은 관리자가 정한 목록 안의 모델만 씁니다. 목록에 기본 모델을 넣지 않으면 그 계정은 기본 모델을 쓰지 않습니다.
+- 사용자는 AI 지시문 화면의 **AI 모델**에서 목록 안의 모델을 고릅니다. 고를 수 있는 모델이 2개 이상일 때만 보이고, 고르면 곧바로 저장하고 고르기 바로 아래 줄에 결과를 알립니다. 저장하지 못하면 고르기 전 모델로 되돌립니다. 고른 모델이 없거나 목록에서 빠지면 목록의 첫 항목을 씁니다.
+- 서버는 고른 모델을 저장할 때마다 그 계정의 목록에 있는지 확인하고, 도우미 작업을 실행하거나 다시 시도할 때마다 DB에 저장된 설정으로 모델을 다시 정합니다. 브라우저가 보낸 모델 이름은 쓰지 않습니다. 도우미의 AI 연결 상태도 그 계정이 다음 작업에 쓸 모델로 확인합니다.
+- 사진 모델(`LITELLM_VISION_MODEL`)을 설정했다면, 사진이 있는 작업은 계정 설정과 관계없이 그 모델로 보냅니다.
+- LiteLLM 키는 `LITELLM_API_KEY` 하나이므로, 관리자가 계정에 정하는 모델을 이 키로 모두 부를 수 있어야 합니다. LiteLLM이 그 모델의 요청을 거절하면 다른 모델로 다시 부르지 않고, 다른 실패와 같은 안내로 작업을 끝냅니다.
+- 관리자 설정으로 AI를 켤 수는 없습니다. `LITELLM_BASE_URL`이나 `LITELLM_MODEL`이 비어 있으면 모든 계정이 기본 정리 모드로 동작합니다.
+
+설정은 관리자 스크립트 `scripts/set-user-models.mjs`로 보고, 정하고, 지웁니다. `scripts/create-user.mjs`와 같은 방식으로 앱 컨테이너 안에서 실행합니다.
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `node scripts/set-user-models.mjs 이메일` | 허용 모델, 고른 모델, 지금 쓰일 모델을 보여 줍니다. 아무것도 바꾸지 않습니다. |
+| `node scripts/set-user-models.mjs 이메일 모델,모델,…` | 허용 모델 목록을 통째로 바꿉니다. 첫 항목이 기본 선택이고, 사용자가 고른 모델이 새 목록에 없으면 그 선택을 지웁니다. |
+| `node scripts/set-user-models.mjs 이메일 --reset` | 관리자 설정을 지워 기본 모델로 되돌립니다. |
+
+```sh
+# 로컬(compose)
+docker compose exec notebook node scripts/set-user-models.mjs you@example.com auto,strong
+# 미니서버(k3s)
+kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/set-user-models.mjs you@example.com auto,strong
+```
+
+- 이메일은 가입된 계정이어야 합니다. 모델은 LiteLLM에 등록한 모델 별칭을 쉼표로 이어 적습니다. 이름은 영문·숫자로 시작하고 영문·숫자와 `.` `_` `-` `:` `/` `@`만 쓰며 128자 이하이고, 대소문자를 구분합니다. 계정마다 20개까지 정할 수 있고, 겹친 이름은 처음 것만 남깁니다.
+- 잘못된 입력이나 가입되지 않은 이메일은 DB를 바꾸지 않고 종료 코드 1로 끝납니다.
+- 컨테이너 환경에 `LITELLM_BASE_URL`이 있으면 저장하기 전에 LiteLLM의 모델 목록과 대조해, 목록에 없는 이름이 있거나 목록을 읽지 못하면 경고합니다. 목록에서 숨긴 모델도 부를 수 있으므로 경고만 하고 저장은 합니다. 잘못 적은 이름이 저장되면 그 모델을 쓰는 작업은 다시 지정할 때까지 실패하므로, 경고가 나오면 이름을 확인해 다시 지정합니다.
+- 출력에는 LiteLLM 키와 `DATABASE_URL`을 넣지 않습니다.
 
 ## 미니서버 k3s 배포
 
@@ -181,6 +214,12 @@ kubectl -n problem-notebook port-forward svc/problem-notebook 8080:80
 
 ```sh
 kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/create-user.mjs you@example.com
+```
+
+계정마다 쓸 수 있는 AI 모델도 같은 방식으로 `scripts/set-user-models.mjs`를 실행해 정합니다. 아래처럼 이메일만 주면 지금 설정을 보여 주며, 모델 목록 지정과 `--reset`은 [계정별 AI 모델](#계정별-ai-모델)을 참고합니다.
+
+```sh
+kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/set-user-models.mjs you@example.com
 ```
 
 장애 시 `kubectl -n problem-notebook logs deployment/problem-notebook -c migrate`로 마이그레이션 로그를 확인합니다. 이전 이미지로 되돌리더라도 DB 스키마 변경은 별도로 관리합니다.

@@ -732,7 +732,119 @@ m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 회�
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-05T20:20:54+09:00
+sync_commit_sha: pending-backfill-sync-commit
+sync_parent_sha: 4e00e927e894cf8e28f1048a9272596ca2c1e1e4
+sync_status: audit-ready
+b12_self_test_a: "grep -c 'SPEC-ASSIST-003' CHANGELOG.md → 0(exit 1). 중복 없이 새로 적음"
+b12_self_test_b: "acceptance.md의 인수 기준 제목(^### AC-ASSIST-003-NNN) 16개 = CHANGELOG의 '인수 기준 16개'. 일반 정규식 AC-([A-Z0-9]+-)*[0-9]+의 고유 값은 17개이고, 남는 하나는 경계 상황이 인용한 SPEC-ASSIST-001의 AC-ASSIST-007(b)이다"
+b12_self_test_c: "CHANGELOG에 적은 저장소 경로 13개와 /api/prompts의 처리 파일 app/api/prompts/route.ts 모두 있음(ls exit 0)"
+changelog_entry_position: "CHANGELOG.md [Unreleased]의 ### Added(항목 1개, 하위 5개), ### Changed(5개), ### Security(1개) 각 목록 끝"
+frontmatter_status_transitions:
+  spec.md: "in-progress → completed(implemented는 같은 sync 커밋 안에서 거침). updated는 이미 2026-12-05라 그대로"
+  plan.md: "frontmatter 없음, 해당 없음"
+  acceptance.md: "frontmatter 없음, 해당 없음"
+  progress.md: "frontmatter 없음, 해당 없음"
+canary_compliance_check: "해당 없음"
+sync_audit: "반복 5 PASS 0.91(위임 기준: Critical/High만 보안 FAIL). strict 프로필이면 보안 Low 2건(F22·F23) 때문에 FAIL. 사본 sync-audit-review-5.md"
+ci_status: not-run                # 푸시 전. PR에서 돈다
+deploy_check_pending: "배포된 LiteLLM의 GET /v1/models 확인(plan.md §B.3 U1)"
+```
+
+- 커밋은 자기 SHA를 알 수 없으므로 `sync_commit_sha`는 sync 커밋에 자리 표시만 두고, 바로 뒤 기록 커밋에서 채운다.
+- 증거 폴더: `.moai/state/verify/SPEC-ASSIST-003/`(아래 `$S`, git 제외).
+
+### 동기화 감사 이력
+
+| 반복 | 대상 | 판정 | 점수 | 요점 | 사본 |
+|---|---|---|---|---|---|
+| 1 | `26a83d8` | PASS | 0.93 | 인수 기준 15개 통과, 지적 F1~F10 모두 선택. 사용자가 F1·F2·F3·F5·F7을 골라 수정 1회차 | `sync-audit-review-1.md` |
+| 2 | `a2c2b12` | PASS | 0.94 | 고른 지적 해결. 수정 1회차의 부작용 F11·F12·F13 → 수정 2회차 | `sync-audit-review-2.md` |
+| 3 | `9c51bfa` | FAIL | 0.84 | F14(같은 탭 계정 전환, REQ-ASSIST-003-008 위반, 보안 Low) → 범위 확장(spec 0.1.4, AC-ASSIST-003-016)과 수정 3회차 | `sync-audit-review-3.md` |
+| 4 | `d04c556` | FAIL | 0.86 | F17(새 문서가 열리기 전에 앞 문서가 대기 선택을 새 세션으로 보냄, 보안 Low) → 수정 4회차 | `sync-audit-review-4.md` |
+| 5 | `4e00e92` | PASS | 0.91 | F17 해결. 남은 경로 F22·F23(둘 다 선택, 보안 Low) | `sync-audit-review-5.md` |
+
+- strict 프로필: 반복 5는 위임 기준(Critical/High만 보안 FAIL)으로 PASS다. SPEC의 strict 프로필(보안 지적이 하나라도 있으면 FAIL)을 적용하면 보안 Low 2건(F22·F23) 때문에 FAIL이다(`sync-audit-review-5.md` 10행). 반복 1·2는 strict의 커버리지 90%를 저장소 전체에 적용하면 미달이라고 적었다(새 TS 코드는 충족).
+- 계획 감사: run 단계 Plan Audit Gate의 반복 4(PASS 0.97)를 `plan-audit-review-4.md`로 복사했다. 반복 1~3은 이미 `plan-audit-review-1.md`~`-3.md`로 있다.
+- 원본 보고서는 `.moai/reports/`(git 제외)에 그대로 있다. 사본 6개 모두 `cmp`로 원본과 바이트 단위까지 같다.
+
+### 알려진 한계와 PR 설명으로 넘긴 지적
+
+사용자가 고치지 않고 PR 설명으로 넘긴 지적과 알려진 한계다. 지적 번호는 동기화 감사 보고서의 번호다.
+
+| 지적 | 처음 나온 반복 | 내용 | 위치 |
+|---|---|---|---|
+| F4 | 1 | 모델 저장 중 연결이 끊기면 영어 `Failed to fetch`가 보인다(지시문 저장도 같다) | `app/prompt-settings.tsx` |
+| F6 | 1 | AI 모드 판단이 두 곳에 복제되어 있다 | `runtime/node/prompts.ts`, `runtime/node/assistant.ts` |
+| F8 | 1 | 가입되지 않은 이메일에도 LiteLLM 목록을 먼저 조회해, 경고 뒤에 "가입된 계정이 없어요"가 나올 수 있다(DB 변화 없음) | `scripts/set-user-models.mjs` |
+| F9 | 1 | 인코딩하지 않은 `@`·`,`가 든 비밀번호의 잘못된 `DATABASE_URL`에서 60초 안에 끝나지 않는다(비밀값 출력 없음, 신뢰도 낮음) | `scripts/set-user-models.mjs` |
+| F10 | 1 | 텍스트 모델을 정할 수 없는 계정은 사진 모델이 있어도 상태 확인이 `up: false`라 사진 요청까지 막힌다(DB를 직접 고쳐야 생기는 상태) | `runtime/node/assistant.ts` |
+| F15 | 3 | 응답 없는 모델 저장 하나가 같은 탭의 이후 모델 저장을 막고, 고른 값이 안내 없이 선택된 것처럼 보인다 | `app/prompt-settings.tsx` |
+| F16 | 3 | 2차원(또는 하한을 지정한) 목록의 원소로 `PATCH {model}`을 보내면 200과 빈 목록이 오고 `selected`에 저장된다(화면에는 고르기가 없어 API를 직접 불러야 생긴다) | `runtime/node/prompts.ts` |
+| F18 | 4 | 감사 스크립트의 `B's row changed`가 잠금 해제 전후만 견준다. AC-ASSIST-003-016 확인 방법 문구도 함께 맞출 일 | `audit-fix2-account-switch.mjs`(git 제외), acceptance.md |
+| F19 | 4 | `app/login/page.test.ts`에 쓰지 않는 `next/navigation` 대역과 라우터 주석이 남았다 | `app/login/page.test.ts` |
+| F20 | 4 | spec.md D15의 "로그인 변경은 두지 않는다"가 §5보다 넓게 읽힌다(실질 모순은 아님) | spec.md |
+| F21 | 4 | `.tsx`는 커버리지 범위 밖이라 F14·F17 수정을 되돌려도 저장소 시험이 실패하지 않는다. 브라우저 확인에 기댄다 | `app/login/page.tsx`, `app/prompt-settings.tsx` |
+| F22 | 5 | 로그인 뒤 첫 화면이 열리기 전에 [뒤로]를 누르고 A의 저장이 `/login`에서 이미 끝났으면, 되살아난 화면에서 B에게 A의 모델 목록이 보인다(보안 Low, 수정 4회차가 만듦, DB 변화 없음) | `app/prompt-settings.tsx:173` |
+| F23 | 5 | 같은 조작에서 A의 저장이 아직 끝나지 않았으면 B의 행이 바뀐다(B에게 허용된 이름만, 보안 Low, 수정 4회차 전부터 있음). `@MX:REASON`의 "저장되지 않는다"는 이 경로에서 맞지 않는다 | `app/prompt-settings.tsx:170-176` |
+| 다른 탭 전환 | 3 | 다른 탭에서 계정을 바꾸면 앞 탭은 `/login`이 아니므로 저장 차례를 기다리던 선택이 새 계정의 쿠키로 나갈 수 있다. 서버는 새 계정의 허용 목록에 있는 이름만 저장한다(코드로 확인, 재현하지 않음, plan.md §G R16) | `app/prompt-settings.tsx` |
+
+- F22·F23은 새로고침하면 끝난다. 반복 5는 수정안 B(`latestPick`·`modelSaves`를 처음 값으로 되돌리는 함수를 내보내 로그인 성공 분기에서 부름)의 시제품이 두 장면과 프록시 경유 AC-ASSIST-003-016(31/31)을 통과했다고 적었다.
+
+### 아직 확인하지 않은 것
+
+- CI: 푸시하지 않아 돌지 않았다. PR에서 `ci.yml`의 `Verify`와 `Docker build`(새 단계 "Check admin script in image" 포함)가 녹색이어야 acceptance.md 완료 정의 2를 채운다.
+- 배포: 배포된 LiteLLM의 `GET /v1/models`가 관리자가 정할 이름을 돌려주는지(plan.md §B.3 U1), k3s에서 `kubectl exec`로 스크립트를 실행하는 것, 운영 경로(Cloudflare → 호스트 nginx → k3s Traefik)에서의 계정 전환 장면은 배포 때 확인한다.
+- 이 sync 단계는 시험·빌드·브라우저 확인을 다시 돌리지 않았다. 반복 5 뒤로 바뀐 것은 문서와 이 SPEC 폴더뿐이다. 인수 기준 16개 통과는 §E.2·§E.3과 반복 5의 근거를 따른다.
+- 한국어 윤문 스킬(`moai-domain-humanize`)이 이 저장소와 사용자 범위에 없어, 새 문장은 손으로만 다시 읽었다.
+- `.moai/project/tech.md:182`와 `codemaps/dependencies.md:105`의 LiteLLM 설명은 계정별 모델을 다루지 않는다. 승인된 문서 범위 밖이라 고치지 않았다(후속 후보).
+
+### sync 단계 확인 (2026-12-05)
+
+| 확인 | 결과 | 증거 |
+|---|---|---|
+| `npm run lint`(문서 반영 전) | exit 0, `✖ 8 problems (0 errors, 8 warnings)` | `$S/sync-lint-before.txt` |
+| `npm run lint`(문서 반영 뒤) | exit 0, `✖ 8 problems (0 errors, 8 warnings)` | `$S/sync-lint-after.txt` |
+| `moai spec lint .moai/specs/SPEC-ASSIST-003/spec.md`(반영 전·뒤) | 둘 다 exit 0, `✓ No findings — all SPEC documents are valid` | `$S/sync-spec-lint-before.txt`, `$S/sync-spec-lint-after.txt` |
+| `moai spec audit --json`(sync 전) | SPEC-ASSIST-003 `V3R5`, `H-3 (§E.2 present, sync_commit_sha missing)`, INFO | `$S/sync-spec-audit-before.json` |
+| 감사 사본 | `cmp` 6/6 같음 | 위 "동기화 감사 이력" |
+| 사본의 개인 정보·키 | 이메일 패턴 0건, `sk-`·개인 키·Bearer 토큰·`postgres://사용자:비밀번호@` 패턴 0건. `antam2010`은 `plan-audit-review-4.md` 38행의 `author:` 인용 한 줄뿐이고 spec.md frontmatter와 같은 값 | 이 sync의 grep 결과 |
+| B12 | 위 YAML의 a·b·c | |
+| 원격과 세션 | `git fetch origin main` 뒤 `origin/main...HEAD` = `0 16`, `moai session list --json --filter-spec=SPEC-ASSIST-003` → `[]` | |
+
+### MX 태그 검증 (sync 하위 단계)
+
+- 이 SPEC이 바꾼 소스 8개를 `grep -nE '@MX:(NOTE|WARN|ANCHOR|TODO|DEBT|REASON|SPEC):'`로 봤다. 태그 12개(ANCHOR 2, WARN 2, NOTE 8, TODO·DEBT 0), `@MX:REASON` 4개(ANCHOR·WARN마다 하나), `@MX:SPEC: SPEC-ASSIST-003` 12개, `[AUTO]` 12/12 — `$S/sync-mx-tags.txt`
+- plan.md §I의 10개가 모두 있고, 감사 수정에서 2개가 늘었다. `app/prompt-settings.tsx:25`의 모델 저장 순서 `@MX:WARN`(수정 2회차, 4회차에 이유 보강)과 `app/login/page.tsx:29`의 `@MX:NOTE`(수정 3회차, 4회차에 고침)다.
+- `resolveModel`의 `@MX:ANCHOR` 설명(부르는 곳 다섯)은 시험을 뺀 호출 5곳(`runtime/node/assistant.ts:41`, `:60`, `runtime/node/prompts.ts:41`, `scripts/set-user-models.mjs:46`, `:67`)과 같다.
+- 파일당 한도(ANCHOR 3, WARN 5, NOTE 10) 안이다. 이 단계는 소스를 고치지 않으므로 추가·제거·갱신은 0이다.
+- 주의 필요 1: `app/prompt-settings.tsx:26`의 `@MX:REASON` 가운데 "저장되지 않는다"는 F23 경로(첫 화면 로딩 중 [뒤로])에서 맞지 않는다(반복 5). F23과 함께 후속에서 다룬다.
+
+### 문서 동기화
+
+| 파일 | 바꾼 내용 |
+|---|---|
+| `README.md` | 로그인 절에 로그인 뒤 새로 읽기와 대기 선택을 보내지 않는다는 한 줄, LiteLLM 표의 세 설정 설명, 새 절 "계정별 AI 모델"(기본 모델, 허용 목록, AI 모델 고르기, 서버 재확인, 공용 사진 모델과 키, 스크립트 명령 표와 compose·k3s 실행 예, 이름 규칙, 대조 경고), k3s 계정 만들기 뒤 스크립트 실행 예 |
+| `problem-notebook-spec.md` | 머리 v0.13·2026-12-05, 6절의 모델 설명과 계정별 모델 항목, 7절의 AI 모델 고르기와 로그인 뒤 새로 읽기, 버전 표 v0.13 |
+| `CHANGELOG.md` | `[Unreleased]`의 Added·Changed·Security에 이 SPEC 항목 |
+| `.env.example` | LiteLLM 설명에 `LITELLM_MODEL`이 관리자 설정 없는 계정의 기본 모델이라는 한 줄. 값은 모두 빈 채 그대로 |
+| `.moai/project/product.md` | OI-02에 계정별 모델 권한이 생겼다는 기록 |
+| `spec.md` | frontmatter `status`만 |
+| `progress.md` | 이 §E.4만 |
+| 감사 사본 6개 | `sync-audit-review-1.md`~`-5.md`, `plan-audit-review-4.md` |
+
+- `.env.example`의 주석은 파일 전체가 영어라 영어로 적었다.
+- spec.md·plan.md·acceptance.md·spec-compact.md 본문은 고치지 않았다. sync 단계에서 본문을 고쳐야 할 차이는 찾지 못했다(F18·F20은 PR 설명으로 넘긴 지적이다).
+
+### 계획과 실제의 차이 (sync 분석)
+
+| 분류 | 내용 | 처리 |
+|---|---|---|
+| 범위 확장 | 수정 3회차에 `app/login/page.tsx`를 바꿀 파일에 더함(사용자 승인, spec 0.1.4, AC-ASSIST-003-016) | plan.md §A.4·§G R16에 이미 있음 |
+| 계획 밖 추가 | MX 태그 2개(위) | 기록만 |
+| 미룬 항목 | 위 "알려진 한계와 PR 설명으로 넘긴 지적" 14건 | PR 설명 |
+| 구조 변화 | 새 표 `assistant_models`, 새 모듈 `runtime/assistant-models.ts`, 새 스크립트 `scripts/set-user-models.mjs` | README·명세·CHANGELOG에 반영. tech.md·codemaps는 후속 후보 |
 
 ## §F Phase 4 Mode Selection
 

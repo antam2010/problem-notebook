@@ -138,7 +138,7 @@
 | ID | 항목 | 내용 | 확정 시점 |
 |---|---|---|---|
 | OI-01 | AI 사용량 제한 정책 | 공개 가입 상태에서 사용자별 하루 횟수, 관리자 승인 여부 등을 정해야 한다. 유료 모델을 쓰면 비용이 가입자 수만큼 늘 수 있다 | 로드맵 4 AI 작업 큐 SPEC 계획 단계 |
-| OI-02 | LiteLLM과 모델 | server-mini2에 LiteLLM이 이미 있는지, 뒤에 붙일 AI 모델과 제공자를 무엇으로 할지 | LiteLLM 위치는 로드맵 4 AI 작업 큐 SPEC 계획 단계, 모델과 제공자는 로드맵 6 운영 배포 SPEC 계획 단계 |
+| OI-02 | LiteLLM과 모델 | server-mini2에 LiteLLM이 이미 있는지, 뒤에 붙일 AI 모델과 제공자를 무엇으로 할지. 2026-12-05에 계정별 모델 권한이 생겼다(SPEC-ASSIST-003). 관리자 설정이 없는 계정은 `LITELLM_MODEL`을 쓰고, 관리자는 `scripts/set-user-models.mjs`로 계정마다 쓸 수 있는 모델 목록을 정한다. LiteLLM 키(`LITELLM_API_KEY`)와 사진 모델(`LITELLM_VISION_MODEL`)은 모든 계정이 함께 쓴다. 어떤 모델과 제공자를 붙일지는 아직 정하지 않았다 | LiteLLM 위치는 로드맵 4 AI 작업 큐 SPEC 계획 단계, 모델과 제공자는 로드맵 6 운영 배포 SPEC 계획 단계 |
 | OI-03 | 메일 발송 제공자 | SMTP 제공자를 정해야 한다. 참조 프로젝트 dongle은 Resend를 쓰고, 로컬 개발은 Mailpit을 쓴다 | 로드맵 3 가입 SPEC 계획 단계 |
 | OI-04 | 서비스 주소 | 서브도메인을 정해야 한다 | 로드맵 6 운영 배포 SPEC 계획 단계 |
 | OI-05 | server-mini2 저장소 확보 | server-mini2 저장소를 이 PC로 받아 와야 한다. 운영 배포 SPEC의 선행 조건이다 | 로드맵 6 운영 배포 SPEC의 계획 단계에 들어가기 전 |

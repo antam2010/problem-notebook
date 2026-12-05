@@ -2,7 +2,7 @@
 id: SPEC-ASSIST-003
 title: "계정별 AI 모델 권한 — 관리자 스크립트로 허용 모델 지정, AI 지시문 화면에서 고르기, 생성마다 서버 재확인"
 version: "0.1.4"
-status: in-progress
+status: completed
 created: 2026-12-04
 updated: 2026-12-05
 author: antam2010
