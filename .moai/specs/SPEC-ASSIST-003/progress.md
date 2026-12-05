@@ -496,23 +496,78 @@ in-image usage exit=1
 - LiteLLM 대조는 경고만 하므로 오타도 저장된다. 그 계정의 작업은 다시 지정할 때까지 실패한다(D23, plan.md §G R6).
 - 범위 밖 발견: `scripts/create-user.mjs`는 `DATABASE_URL`이 잘못되면 오류의 `input`으로 비밀번호까지 출력한다(`m4-create-user-probe.txt`: 가짜 비밀번호가 출력에 1줄). plan.md §A.5의 보존 파일이라 고치지 않았다. 후속 후보다.
 
+### 사후 감사 지적 수정 1회차 (2026-12-05, manager-develop, cycle_type ddd)
+
+- 사후 감사(sync-auditor, `.moai/reports/sync-audit/SPEC-ASSIST-003-review-1.md`, 대상 `26a83d8`)는 PASS 0.93이고 지적 10건은 모두 선택이었다. 사용자는 **F1·F2·F3·F5·F7**을 골랐다. F4·F6·F8·F9·F10은 미뤘다.
+- 시작 확인: `git rev-parse --show-toplevel` → 이 에이전트의 작업 트리, `git rev-parse --short HEAD` → `26a83d8`.
+
+#### 재현 (고치기 전)
+
+- F2(`fix1-db-red.txt`): `Tests 2 failed | 42 passed (44)`. `array[null]` 행은 `{"choices":["NULL"],"selected":"NULL"}`, `array[null,'auto']` 행은 `["NULL","auto"]`였다. 글 `'NULL'` 이름과 F5로 옮긴 시험 다섯 개는 통과했다.
+- F1·F3(`fix1-browser-red.txt`): `checks=53 failed=15`. 지시문 저장 중의 선택은 `MODEL=없음`, 모델 저장 중의 두 번째 선택은 보내지 않음, 모델 저장 중 카드 `[true,true,true,true]`, 400 뒤 `GET=1`과 빠진 모델이 남은 목록. AC-ASSIST-003-001·004 장면은 모두 통과했다.
+- F1 후속(`fix1-browser-red-back-again.txt`, 첫 수정 판 기준): 저장 중에 다른 값을 골랐다가 보내는 중인 값으로 돌아오면 다시 보내지 않았다. 장면을 하나 더해 `checks=54 failed=1`(`MODEL={"model":"strong"}` 1회, 선택 `auto`, 502 안내)을 본 뒤 고쳤다.
+
+#### 수정
+
+| 지적 | 수정 | 파일 |
+|---|---|---|
+| F1 | 모델 저장을 지시문 저장과 분리했다. 지시문 요청 응답은 지시문만, 모델 저장 응답은 models만 반영해 늦은 응답이 서로를 덮지 않는다. 모델 저장은 한 번에 하나만 보내고, 보내는 동안 마지막 선택을 보이다가 앞선 저장 뒤에 이어서 보낸다(고를 때마다 새로 기억해, 보내는 중인 값으로 돌아온 선택도 다시 보낸다). 결과 안내는 마지막 저장의 것만 보인다. 고르기와 지시문 카드는 잠그지 않는다 | `app/prompt-settings.tsx` |
+| F2 | 설정 읽기와 스크립트 보기가 SQL에서 `array_remove(allowed, null)`로 NULL 원소를 지우고 읽는다. 마이그레이션은 더하지 않았다 | `runtime/node/prompts.ts`, `scripts/set-user-models.mjs` |
+| F3 | 모델 저장이 400이면 설정을 다시 읽어 models를 바꾼다. 다시 읽지 못하면 앞서 받은 값을 둔다. 남은 모델이 하나면 고르기는 숨고 안내 줄은 남는다 | `app/prompt-settings.tsx` |
+| F5 | 저장과 목록 축소의 겹침 두 순서(행 잠금으로 순서를 만듦), 설정 없는 계정의 `--reset`, `LITELLM_MODEL` 없는 `--reset`, 계정 삭제 시 설정 삭제를 저장소 시험으로 옮겼다 | `runtime/node/assistant-models.db.test.ts` |
+| F7 | `resolveModel`의 `@MX:ANCHOR`·`@MX:REASON`에 부르는 곳 다섯(설정 읽기, 생성, 상태 확인, 스크립트의 지정·보기)을 적었다. 위 M1·M4 기록의 "4곳"은 스크립트의 두 명령을 하나로 센 값이다(`resolveModel(` 호출은 시험을 빼고 5곳) | `runtime/assistant-models.ts` |
+
+해석: REQ-ASSIST-003-008의 "고르기 전의 모델(지금 쓰일 모델)로 되돌려야"는 목록이 그대로면 그대로 지켜진다(화면 400 장면 `auto`). 400 뒤 다시 읽어 관리자가 고르기 전 모델까지 뺀 경우에는 서버의 지금 쓰일 모델을 보인다. SPEC 본문은 고치지 않았다.
+
+#### 확인 (수정 커밋 내용)
+
+| 확인 | 상태 | 실제 출력 (파일) |
+|---|---|---|
+| `npm run lint` | PASS | 종료 0, `8 problems (0 errors, 8 warnings)`, 바뀐 파일의 지적 없음 (`fix1-lint.txt`) |
+| `npm run typecheck` | PASS | 종료 0 (`fix1-typecheck.txt`) |
+| 모델 DB 시험 3회 연속 | PASS | `Tests 44 passed (44)` × 3 (`fix1-db-green-1~3.txt`). 이 뒤로 서버 코드는 바뀌지 않았다 |
+| `npm run test:db -- --coverage` | PASS | `Test Files 19 passed (19)`, `Tests 618 passed (618)`, 81.49 / 76.15 / 87.09 / 83.77, `runtime/assistant-models.ts`·`node/prompts.ts`·`node/assistant.ts` 100% (`fix1-coverage.txt`) |
+| 화면 확인 | PASS | `checks=54 failed=0` (`fix1-browser-check.txt`, 사진 `fix1-shots/`). 다시 돌리기: `timeout 200 node .moai/state/verify/SPEC-ASSIST-003/fix1-browser-check.mjs` |
+| `npm run build:node` / `npm run build` | PASS | 둘 다 종료 0 |
+| `docker build -t pn-check .` / 이미지 안 사용법 | PASS | 종료 0 / 종료 1, `사용법: …`, 모듈 오류·경고 0줄 |
+| 이미지 안 흐름 | PASS | `m4-image-flow.sh pn-check` 종료 0, 비밀값 0건, 남은 컨테이너·네트워크 0 (`fix1-image-flow.txt`) |
+| Sites·의존성·마이그레이션 | PASS | merge-base `3778d1ae…` 대비 `runtime/sites db/schema.ts drizzle package.json package-lock.json` diff 없음, `26a83d8` 대비 `drizzle-postgres db package.json package-lock.json` diff 없음 |
+
+`m3-browser-check.mjs`는 M3 때의 동작("저장 중의 변경은 버린다")을 확인하는 기록이라, 지금 코드에는 `fix1-browser-check.mjs`를 쓴다.
+
+#### 미검증 (Gaps)
+
+- 화면 확인은 가짜 서버를 썼다. 실제 서버와 묶은 브라우저 확인, 실제 휴대폰·Safari·Firefox·화면 읽기, 두 탭에서 동시에 고르는 경우는 확인하지 않았다.
+- NULL 원소는 DB 시험(로컬 Node의 스크립트)으로 봤고 운영 이미지 안에서는 따로 돌리지 않았다.
+- 푸시하지 않아 CI는 돌지 않았다.
+- 모델 저장 중에 AI 지시문 화면을 벗어났다가 돌아와 다시 고르는 경우는 확인하지 않았다.
+
+#### 남은 위험 (Residual risk)
+
+- 서버가 저장했는데 응답만 끊기면(400이 아닌 실패) 화면은 고르기 전 모델을 보이고, 화면을 다시 열어야 맞춰진다.
+- 지시문 저장 응답은 이제 모델 목록을 새로 고치지 않는다. 관리자가 바꾼 목록은 다음에 화면을 열거나 모델 저장이 400일 때 반영된다.
+- 400 뒤에 남은 모델이 하나면 고르기가 사라져 키보드 초점은 문서로 돌아간다.
+- 겹침 시험은 PostgreSQL이 행 잠금을 먼저 기다린 쪽에 먼저 주는 것에 기댄다(세 번 연속 통과).
+- 미룬 지적: F4(연결이 끊기면 영어 `Failed to fetch`), F6(AI 모드 판단 중복), F8(가입되지 않은 이메일에도 LiteLLM 조회), F9(특정 잘못된 `DATABASE_URL`에서 끝나지 않음), F10(정할 수 없는 계정의 상태 확인이 사진 요청도 막음).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: complete            # M1~M4 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
+run_status: complete            # M1~M4와 감사 지적 수정 1회차 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
 milestone_completed: M4
-run_complete_at: 2026-12-05T13:44:47+09:00
-run_commit_sha: 386ef6c            # M4 커밋. 이 커밋에서 plan.md §E 품질 게이트를 다시 돌렸다
+run_complete_at: 2026-12-05T14:39:42+09:00
+run_commit_sha: PENDING-BACKFILL   # 감사 지적 수정 커밋. 게이트는 이 커밋과 같은 코드의 작업 트리에서 다시 돌렸다. SHA는 바로 뒤의 작은 커밋에서 채운다
 milestone_commits:
   m1: cd554d0
   m2: 1dd6c06
   m3: debbc3a
   m4: 386ef6c
+  audit_fix1: PENDING-BACKFILL
 ac_pass_count: 15
 ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "M4: git fetch origin main 뒤 origin/main...HEAD = 0 5"
+l44_pre_commit_fetch: "감사 수정 1회차: git fetch origin main 뒤 origin/main...HEAD = 0 7"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
@@ -520,7 +575,7 @@ cross_platform_build:
   build_sites: pass
   docker_build: pass              # pn-check, AC-ASSIST-003-015
 total_run_phase_files: 20         # plan.md §A.4의 18개(생성 3개, 선택 2개 포함) + spec.md + progress.md
-m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, M4 SHA를 채우는 작은 커밋, 푸시 없음"
+m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 감사 수정 커밋 하나, run_commit_sha를 채우는 작은 커밋, 푸시 없음"
 ```
 
 ## §E.4 Sync-phase Audit-Ready Signal

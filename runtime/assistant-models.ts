@@ -27,8 +27,8 @@ export function parseModelList(text: string): { models: string[] } | { error: st
 // DB에서 읽은 관리자 설정. 읽은 값은 모양을 믿지 않는다.
 export type ModelSetting = { allowed: unknown; selected: unknown };
 
-// @MX:ANCHOR: [AUTO] 지금 쓰일 모델을 정하는 유일한 곳이다. 생성, 상태 확인, 설정 읽기, 스크립트의 보기 명령이 함께 쓴다.
-// @MX:REASON: 호출자가 4곳이다. 갈라지면 화면에 보이는 모델, 상태를 확인한 모델, 실제로 부르는 모델이 달라지고 허용 목록 밖의 모델이 불릴 수 있다.
+// @MX:ANCHOR: [AUTO] 지금 쓰일 모델을 정하는 유일한 곳이다. 설정 읽기, 생성, 상태 확인, 관리자 스크립트의 지정·보기 명령이 함께 쓴다.
+// @MX:REASON: 부르는 곳이 다섯이다(설정 읽기, 생성, 상태 확인, 스크립트의 지정 명령과 보기 명령). 갈라지면 화면에 보이는 모델, 상태를 확인한 모델, 실제로 부르는 모델, 관리자에게 알리는 모델이 달라지고 허용 목록 밖의 모델이 불릴 수 있다.
 // @MX:SPEC: SPEC-ASSIST-003
 // 설정(row)이 없는 계정은 기본 모델(fallback, LITELLM_MODEL) 하나를 쓴다. 설정이 있으면 그 목록이 전부라 기본 모델을 더하지 않는다.
 // 목록에서는 이름 규칙에 맞지 않는 항목만 버린다. 배열이 아닌 값은 빈 목록이다(글에 includes를 쓰면 부분 문자열이 통과한다).

@@ -23,7 +23,9 @@ export async function savedPrompts(owner: string): Promise<PromptOverrides> {
 
 // 계정의 관리자 설정 행. undefined면 설정이 없는 계정이다.
 export async function modelSetting(owner: string) {
-  const [row] = await getDb().select({ allowed: assistantModels.allowed, selected: assistantModels.selected })
+  // 손으로 쓴 SQL로 들어간 SQL NULL 원소는 드라이버가 글 "NULL"로 읽어 모델 이름이 되므로 SQL에서 지우고 읽는다.
+  const [row] = await getDb()
+    .select({ allowed: sql<string[]>`array_remove(${assistantModels.allowed}, null)`, selected: assistantModels.selected })
     .from(assistantModels).where(eq(assistantModels.owner, owner));
   return row;
 }

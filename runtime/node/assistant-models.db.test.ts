@@ -4,10 +4,11 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
+import postgres from "postgres";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { emptyDraft, emptyProposal, previewProposal, readEditableProposal, requestLabels, type Draft } from "../../app/assistant-model";
 import { promptLimit } from "../../app/assistant-modules";
-import { getDb } from "../../db/postgres";
+import { getConnection, getDb } from "../../db/postgres";
 import { assistantModels, users } from "../../db/postgres/schema";
 import { closeDatabase, hasDatabase, newOwner } from "../../test/db";
 import { GET as assistantGet, POST as assistantPost } from "./assistant";
@@ -70,6 +71,31 @@ function childEnv(extra: Record<string, string>) {
 function script(args: string[], extra: Record<string, string> = {}) {
   const run = spawnSync(process.execPath, [scriptPath, ...args], { cwd: root, env: childEnv(extra), encoding: "utf8", timeout: 30_000 });
   return { status: run.status, output: run.stdout + run.stderr };
+}
+
+// 스크립트를 멈추지 않고 시작한다. 시험이 그동안 잠금을 풀거나 요청을 보낼 때 쓴다. 종료 코드가 0이 아니면 실패한다.
+const startScript = (args: string[]) => execute(process.execPath, [scriptPath, ...args], { cwd: root, env: childEnv({}), timeout: 30_000 });
+
+// 다른 연결이 계정의 설정 행을 잠근 동안 steps를 차례로 시작하고, 시작한 것마다 그 행을 기다리는지 확인한 뒤 잠금을 푼다.
+// 먼저 기다린 쪽이 먼저 잠금을 받는다.
+async function whileRowLocked(owner: string, steps: (() => void)[]) {
+  const url = process.env.TEST_DATABASE_URL as string;
+  const holder = postgres(url, { max: 1 });
+  const watcher = postgres(url, { max: 1 });
+  const waiting = async () => (await watcher`select count(*)::int as count from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock' and query ilike '%assistant_models%'`)[0].count as number;
+  try {
+    await holder.begin(async (tx) => {
+      await tx`select 1 from assistant_models where owner = ${owner} for update`;
+      for (const [index, step] of steps.entries()) {
+        step();
+        await vi.waitFor(async () => expect(await waiting()).toBe(index + 1), { timeout: 10_000, interval: 50 });
+      }
+    });
+  } finally {
+    await holder.end();
+    await watcher.end();
+  }
 }
 
 const rowOf = async (owner: string) => (await getDb().select().from(assistantModels).where(eq(assistantModels.owner, owner)))[0];
@@ -557,6 +583,113 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
       expectFailed(((await retried.json()) as { draft: Draft }).draft);
       expect(litellm.models()).toEqual(["strong", "auto"]);
       expect(JSON.stringify(litellm.calls.slice(1))).not.toContain("strong");
+    });
+
+    it("사용자의 저장이 관리자의 목록 축소를 기다리면, 새 목록으로 다시 검사해 400이고 목록 밖의 값이 남지 않는다", async () => {
+      aiMode();
+      const mine = await account({ allowed: ["auto", "strong"] });
+      jar.token = mine.token;
+      let narrowing: ReturnType<typeof startScript> | undefined;
+      let saving: Promise<Response> | undefined;
+
+      await whileRowLocked(mine.id, [() => { narrowing = startScript([mine.email, "auto"]); }, () => { saving = choose("strong"); }]);
+
+      expect((await narrowing!).stdout).toContain("허용 모델: auto");
+      await expectRefused(await saving!);
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto"], selected: null });
+    });
+
+    it("사용자의 저장이 목록 축소 직전에 들어가면, 스크립트가 그 고른 모델을 지우고 알린다", async () => {
+      aiMode();
+      const mine = await account({ allowed: ["auto", "strong"] });
+      jar.token = mine.token;
+      let saving: Promise<Response> | undefined;
+      let narrowing: ReturnType<typeof startScript> | undefined;
+
+      await whileRowLocked(mine.id, [() => { saving = choose("strong"); }, () => { narrowing = startScript([mine.email, "auto"]); }]);
+
+      expect((await saving!).status).toBe(200);
+      expect((await narrowing!).stdout).toContain("고른 모델을 지웠어요: strong");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto"], selected: null });
+    });
+
+    it("설정이 없는 계정의 --reset은 지울 것이 없다고 알리고 아무 행도 만들지 않는다", async () => {
+      const mine = await account();
+
+      const run = script([mine.email, "--reset"], { LITELLM_MODEL: " auto " });
+
+      expect(run.status, run.output).toBe(0);
+      expect(run.output).toContain("지울 관리자 설정이 없어요");
+      expect(run.output).toContain("이제 기본 모델(LITELLM_MODEL)을 써요: auto");
+      expect(await rowOf(mine.id)).toBeUndefined();
+    });
+
+    it("LITELLM_MODEL 없이 --reset하면 설정을 지우고 기본 모델 이름은 알 수 없다고 알린다", async () => {
+      const mine = await account({ allowed: ["auto"] });
+
+      const run = script([mine.email, "--reset"]);
+
+      expect(run.status, run.output).toBe(0);
+      expect(run.output).toContain("관리자 설정을 지웠어요");
+      expect(run.output).toContain("알 수 없어요");
+      expect(run.output).not.toContain("undefined");
+      expect(await rowOf(mine.id)).toBeUndefined();
+    });
+
+    it("계정을 지우면 그 계정의 설정도 함께 지워진다", async () => {
+      const mine = await account({ allowed: ["auto"] });
+
+      await getDb().delete(users).where(eq(users.id, mine.id));
+
+      expect(await rowOf(mine.id)).toBeUndefined();
+    });
+  });
+
+  describe("손으로 쓴 SQL의 NULL 원소", { timeout: 30_000 }, () => {
+    // 드라이버는 text[]의 SQL NULL 원소를 글 "NULL"로 읽는다. 앱과 스크립트는 SQL에서 지우고 읽어야 한다.
+    async function accountWithList(list: string) {
+      const mine = await account();
+      await getConnection().unsafe(`insert into assistant_models (owner, allowed) values ($1, ${list}::text[])`, [mine.id]);
+      jar.token = mine.token;
+      return mine;
+    }
+
+    it("NULL만 든 목록은 쓸 수 있는 모델이 없다", async () => {
+      aiMode("base");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const mine = await accountWithList("array[null]");
+      const litellm = fakeLiteLLM();
+
+      expect(await modelsOf(await GET())).toEqual({ choices: [], selected: null });
+      await expectRefused(await choose("NULL"));
+      expect(await (await assistantRead("?status")).json()).toEqual({ ai: true, up: false });
+      expectFailed(await organize());
+      expect(litellm.calls).toEqual([]);
+      const view = script([mine.email]);
+      expect(view.output).toMatch(/^허용 모델: 없음$/m);
+      expect(view.output).toContain("지금 쓰일 모델: 정할 수 없어요");
+    });
+
+    it("NULL이 섞인 목록은 나머지 이름만 본다", async () => {
+      aiMode("base");
+      const mine = await accountWithList("array[null, 'auto']");
+      const litellm = fakeLiteLLM();
+
+      expect(await modelsOf(await GET())).toEqual({ choices: ["auto"], selected: "auto" });
+      await expectRefused(await choose("NULL"));
+      expectDone(await organize());
+      expect(litellm.models()).toEqual(["auto"]);
+      const view = script([mine.email]);
+      expect(view.output).toMatch(/^허용 모델: auto$/m);
+      expect(view.output).toMatch(/^지금 쓰일 모델: auto$/m);
+    });
+
+    it("이름이 글 NULL인 모델은 그대로 모델이다", async () => {
+      aiMode("base");
+      const mine = await accountWithList("array['NULL']");
+
+      expect(await modelsOf(await GET())).toEqual({ choices: ["NULL"], selected: "NULL" });
+      expect(script([mine.email]).output).toMatch(/^지금 쓰일 모델: NULL$/m);
     });
   });
 });
