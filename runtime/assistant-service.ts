@@ -11,8 +11,10 @@ type Dependencies = {
   generate: (draft: Draft, owner: string) => Promise<Result>;
   schedule: (task: () => Promise<void>) => Promise<void> | void;
   mode: () => { ai: boolean; vision: boolean };
-  // AI 설정이 있을 때만 부른다. 모델까지 응답하는지 확인한다.
-  available: () => Promise<boolean>;
+  // AI 설정이 있을 때만 부른다. 로그인한 계정이 다음 작업에 쓸 모델까지 응답하는지 확인한다.
+  // @MX:NOTE: [AUTO] 계정 id는 Node 런타임만 쓴다. Sites는 인자를 받지 않고 false를 돌려준다(runtime/sites/assistant.ts).
+  // @MX:SPEC: SPEC-ASSIST-003
+  available: (owner: string) => Promise<boolean>;
 };
 
 const invalid = (error = "입력 내용과 글자 수를 확인해 주세요.") => respond({ error }, 400);
@@ -47,7 +49,7 @@ export function assistantHandlers(deps: Dependencies) {
     const { searchParams } = new URL(request.url);
     if (searchParams.has("status")) {
       const { ai } = deps.mode();
-      return respond({ ai, up: ai && await deps.available() });
+      return respond({ ai, up: ai && await deps.available(user.userId) });
     }
     const store = deps.store();
     const id = searchParams.get("id");

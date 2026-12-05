@@ -186,25 +186,135 @@ lint exit=0
 - 새 표의 `references` 콜백은 시험에서 실행되지 않아 `db/postgres/schema.ts`의 함수 커버리지는 기준선처럼 0%다. 외래 키는 위 별도 확인의 `pg_constraint`로 보았다.
 - 커밋은 `worktree-agent-a79c148c522359056`에 있다. `worktree-assistant-models`에 반영하려면 fast-forward가 필요하다.
 
+### M2 — 서버 경계 (2026-12-05, manager-develop, cycle_type ddd)
+
+#### 시작 확인
+
+- `git rev-parse --show-toplevel` → 이 에이전트의 작업 트리, `git rev-parse --short HEAD` → `cd554d0`.
+- M1 커밋 `cd554d0`은 오케스트레이터가 `worktree-assistant-models`에 fast-forward했고, 그 브랜치에서 typecheck 0, lint 0(경고 8), `test:db --coverage` 571/571(80.83 / 75.38 / 86.77 / 83.16)을 다시 확인했다.
+
+#### ANALYZE · PRESERVE
+
+- 바뀌는 계약은 `assistantHandlers`의 `available`이다. 부르는 곳은 `runtime/node/assistant.ts`와 `runtime/sites/assistant.ts`뿐이고, Sites의 `async () => false`는 인자 없이도 새 형식에 대입된다.
+- `app/api/prompts/route.ts`는 `GET`·`PATCH`·`DELETE`만 다시 내보내고, Sites 빌드는 `runtime/sites/prompts.ts`(404)를 쓴다.
+- 기준선은 `cd554d0`의 571/571이다. 새 시험 가운데 지금 동작을 고정하는 것(사진 작업은 `eye`, `model` 칸 없는 틀린 저장은 지시문 안내)은 구현 전부터 통과했다.
+
+#### IMPROVE (바꿀 때마다 시험)
+
+1. `runtime/assistant-service.ts`: `available(owner)` → `npx vitest run runtime/assistant-service.test.ts` 38/38(`m2-step1.txt`)
+2. `runtime/node/prompts.ts`: 설정 API → `prompts.db.test.ts` 5/5 통과, 남은 실패는 생성·상태 확인의 모델 값뿐(`m2-step2.txt`, `9 failed | 12 passed`)
+3. `runtime/node/assistant.ts`: 생성·상태 확인 → 대상 4개 파일 63/63(`m2-green.txt`)
+
+#### 주장 (Claim)
+
+| 항목 | 상태 | 실제 출력 (`m2-green.txt`, 사례 이름은 `runtime/node/assistant-models.db.test.ts`) |
+|---|---|---|
+| AC-ASSIST-003-001 서버 부분 | PASS | `✓ AC-001`: 목록 `["auto","strong"]` 순서와 지금 쓰일 모델 `auto`, 응답에 키·LiteLLM 주소 없음, `strong` 저장 200과 다시 읽기, 생성 `model=strong`. 스크립트(M4)와 화면(M3)은 범위 밖 |
+| AC-ASSIST-003-003 | PASS | `✓ AC-003`: `["auto"]`/`auto`, 생성 `auto` → `LITELLM_MODEL=auto2` 뒤 `auto2`, 행 없음 |
+| AC-ASSIST-003-004 서버 부분 | PASS | `✓ AC-004`: `["strong"]`/`strong`, 생성 `strong`. 화면 부분은 M3 |
+| AC-ASSIST-003-005 2번 | PASS | `✓ AC-005`: DB의 고른 모델 `gone` → 읽기와 생성 `auto`(기본 모델 `base`와 구별), 요청 어디에도 `gone` 없음. 1번(스크립트)은 M4 |
+| AC-ASSIST-003-007 | PASS | `✓ AC-007`: `evil` 400·행 그대로, `owner` 끼워 넣은 `strong` 200·A만 변경·B 행 없음, B의 저장 400, 로그인 없이 읽기·저장 401, 정리하기 본문 `model: "evil"`은 생성 `strong` |
+| 감사 N11 (모델 저장 400의 본문) | PASS | 갱신 0행(`evil`, 설정 없는 B)과 이름 규칙 위반(`bad name`, `-x`, 빈 글, 129자, `5`, `null`; 설정 표 갱신 호출 0회) 모두 `{"error":"고를 수 없는 모델이에요."}`와 완전히 같음 |
+| AC-ASSIST-003-010 | PASS | `✓ AC-010`: 사진 작업 `model=eye` |
+| AC-ASSIST-003-011 | PASS | `✓ AC-011` 두 경우(`LITELLM_MODEL`, `LITELLM_BASE_URL`이 빈 값): 빈 목록과 `null`, 목록 응답 `ai: false`, 기본 정리 모드 결과, `fetch` 0회 |
+| AC-ASSIST-003-012 a | PASS | 원본 시험에 설정 읽기 대역 한 줄만 더한 사본 `1 passed`(`m2-ac012a.txt`). 새 파일에서도 통과하고 확인 `model`은 `study-model` |
+| AC-ASSIST-003-012 b·c·d | PASS | `✓` 고른 모델 `strong`으로 확인 / 같은 `strong` 두 계정(동시 요청 포함) 확인 1회, 다른 `auto`는 따로 / 빈 목록 `{ai: true, up: false}`·`fetch` 0회. DB 설정으로 확인하는 시험도 통과 |
+| AC-ASSIST-003-013 1번 | PASS | `✓ AC-013`: 400 응답에 생성 1회(`strong`), 실패 안내, 초안 그대로. 2번(스크립트 뒤 다시 시도)은 M4 |
+| AC-ASSIST-003-014 | PASS | `✓ AC-014` 1~4: 빈 목록·`["bad name"]` 계정은 `[]`/`null`, 사진 없는 작업 LiteLLM 0회와 실패, `["bad name"]` 계정의 사진 작업 `eye` 1회 성공, 섞인 목록 `["auto"]`/`auto`, `bad name` 요청 없음. 사진 모델이 없으면 사진 작업도 0회 실패(로그는 `NoUsableModelError` 이름만) |
+| M2 끝난 조건: `npm run test:db` | PASS | `Test Files 19 passed (19)`, `Tests 590 passed (590)` |
+| M2 끝난 조건: `prompts.db.test.ts` 고치지 않은 채 통과 | PASS | `git diff --stat cd554d0 -- runtime/node/prompts.db.test.ts` 출력 없음, 5/5 |
+| M2 끝난 조건: `npm run build`(Sites) | PASS | 종료 코드 0, `Generated standalone output in dist/standalone/`(`m2-build-sites.txt`) |
+| `npm run build:node` (추가 확인) | PASS | 종료 코드 0(`m2-build-node.txt`) |
+| typecheck / lint | PASS | 종료 코드 0 / 종료 코드 0, `8 problems (0 errors, 8 warnings)`, 바뀐 파일의 지적 없음 |
+| 커버리지 | PASS | Statements 81.49% (828/1016), Branches 76.15% (610/801), Functions 87.09% (216/248), Lines 83.77% (671/801) |
+| 바뀐 서버 파일 커버리지 | PASS | `runtime/node/prompts.ts` 100% (54/54, 25/25), `runtime/node/assistant.ts` 100% (37/37, 21/21), `runtime/assistant-service.ts` 90.98 / 85 / 100 / 97.7(기준선과 같음) |
+| Sites·D1·의존성 불변 | PASS | `git diff --stat 3778d1ae2c23df34c2225b994ff327e5dc833df0 -- runtime/sites db/schema.ts drizzle package.json package-lock.json` 출력 없음 |
+
+#### 증거 (Evidence)
+
+구현 전 실패(RED). 코드를 바꾸기 전에 `npm run test:db -- runtime/node/assistant-models.db.test.ts runtime/node/assistant-status.test.ts runtime/assistant-service.test.ts --reporter=verbose`(`m2-red.txt`) 발췌:
+
+```
+ FAIL  runtime/assistant-service.test.ts > AI 상태 확인 > AI 설정이 있으면 모델 확인 결과(true)를 알려 준다
+AssertionError: expected "vi.fn()" to be called with arguments: [ 'u' ]
+ FAIL  runtime/node/assistant-models.db.test.ts > 계정별 AI 모델 (PostgreSQL) > 설정 API > AC-001: 두 모델을 받은 계정은 목록 순서대로 보고, 고른 모델이 저장되어 생성 요청에 쓰인다
+AssertionError: expected undefined to deeply equal { choices: [ 'auto', 'strong' ], …(1) }
+ FAIL  runtime/node/assistant-models.db.test.ts > 계정별 AI 모델 (PostgreSQL) > 설정 API > 이름 규칙에 맞지 않는 모델 저장은 설정 표를 바꾸려 하지 않고 같은 400이다
+AssertionError: expected { error: '지시문을 1~4000자로 입력해 주세요.' } to deeply equal { error: '고를 수 없는 모델이에요.' }
+ FAIL  runtime/node/assistant-models.db.test.ts > 계정별 AI 모델 (PostgreSQL) > 생성과 상태 확인의 모델 > AC-013: LiteLLM이 거절하면 다른 모델로 다시 부르지 않고 실패 안내로 끝내며 초안은 그대로다
+AssertionError: expected [ 'auto' ] to deeply equal [ 'strong' ]
+ FAIL  runtime/node/assistant-status.test.ts > Node AI 상태 > 고른 모델이 있는 계정은 그 모델로 확인한다
+AssertionError: expected [ 'auto' ] to deeply equal [ 'strong' ]
+ Test Files  3 failed (3)
+      Tests  19 failed | 39 passed (58)
+```
+
+M2 트리의 전체 실행(`m2-coverage.txt`, `m2-module-coverage.txt`, `m2-typecheck.txt`, `m2-lint.txt`) 발췌:
+
+```
+test:db coverage exit=0
+ Test Files  19 passed (19)
+      Tests  590 passed (590)
+Statements   : 81.49% ( 828/1016 )
+Branches     : 76.15% ( 610/801 )
+Functions    : 87.09% ( 216/248 )
+Lines        : 83.77% ( 671/801 )
+typecheck exit=0
+lint exit=0
+✖ 8 problems (0 errors, 8 warnings)
+```
+
+#### 기준선 (Baseline)
+
+- 비교 기준은 `cd554d0`(571/571, 80.83 / 75.38 / 86.77 / 83.16, `runtime/assistant-service.ts` 90.98 / 85 / 100 / 97.7)이다.
+- 위 값은 `cd554d0`에 M2 변경을 더한 작업 트리에서 쟀고, 그 내용이 M2 커밋이 된다.
+
+#### MX 태그 (plan.md §I, M2 파일)
+
+- `runtime/node/assistant.ts`: `available`과 `generate`에 `@MX:NOTE`
+- `runtime/node/prompts.ts`: 모델 저장(`chooseModel`)에 `@MX:ANCHOR` + `@MX:REASON`
+- `runtime/assistant-service.ts`: `available` 형식에 `@MX:NOTE`
+- `runtime/node/assistant-models.db.test.ts`의 스크립트 왕복 `@MX:NOTE`는 M4에서 스크립트 시험을 더할 때 단다.
+
+#### 설계 메모
+
+- AI 모드 판단은 `runtime/node/prompts.ts`(`modelChoices`)와 `runtime/node/assistant.ts`(`config()`·`mode()`) 두 곳에 있다. `assistant.ts`가 `prompts.ts`를 가져오므로 순환 가져오기를 피했다. AC-ASSIST-003-011의 두 경우가 두 곳의 동작을 함께 본다.
+- `GET`과 `PATCH`는 `{prompts, models}`를, `DELETE`는 지금처럼 `{prompts}`를 돌려준다(plan.md §A.2 4번, C-17).
+- `PATCH` 본문이 지시문 저장 모양(`{moduleId, prompt}`)이면 지금처럼 지시문을 저장하고(다른 칸은 버림), 아니고 `model` 칸이 있으면 모델 저장으로 처리한다.
+
+#### 미검증 (Gaps)
+
+- 화면(M3), 관리자 스크립트와 운영 이미지(M4: AC-ASSIST-003-002, 005의 1번, 006, 008의 인자·이메일 경우, 009 f, 013의 2번, 015). `docker build`는 실행하지 않았다.
+- 모델 저장과 관리자의 목록 변경이 겹치는 상황은 시험으로 재현하지 않았다. 조건을 건 갱신 문장 하나와 작업마다의 재확인에 기댄다.
+- 실제 LiteLLM은 쓰지 않았다. LSP 진단 도구는 없다.
+
+#### 남은 위험 (Residual risk)
+
+- 상태 확인 캐시의 키는 모델 이름뿐이다. 실행 중에 `LITELLM_BASE_URL`이나 키가 바뀌면 최대 30초 동안 앞선 결과가 남는다(지금 동작과 같다).
+- 상태 확인이 계정 설정을 DB에서 읽으므로 DB 오류가 나면 상태 요청도 실패한다. 로그인 확인이 이미 DB를 읽는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: in-progress        # M1 완료, M2~M4 남음
-milestone_completed: M1
+run_status: in-progress        # M1·M2 완료, M3·M4 남음
+milestone_completed: M2
 run_complete_at: pending
-run_commit_sha: pending        # M1 커밋 SHA는 다음 마일스톤에서 채운다
-ac_pass_count: 0               # 인수 기준 15개 중 전체가 끝난 것은 아직 없다
-ac_partial_pass: [AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-014]
+run_commit_sha: pending        # M2 커밋 SHA는 다음 마일스톤에서 채운다
+milestone_commits:
+  m1: cd554d0
+ac_pass_count: 6
+ac_pass: [AC-ASSIST-003-003, AC-ASSIST-003-007, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-014]
+ac_partial_pass: [AC-ASSIST-003-001, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-013]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "git fetch origin main 뒤 origin/main...HEAD = 0 2"
+l44_pre_commit_fetch: "M2: git fetch origin main 뒤 origin/main...HEAD = 0 3"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
-  build_node: not-run-in-m1
-  build_sites: not-run-in-m1
-  docker_build: not-run-in-m1
-total_run_phase_files: 8       # M1 코드·마이그레이션 6개, spec.md 상태 전이, progress.md
+  build_node: pass             # M2 트리, 추가 확인
+  build_sites: pass            # M2 끝난 조건
+  docker_build: not-run        # M4
+total_run_phase_files: 14      # M1 8개 + M2 코드·시험 6개(progress.md는 한 번만 셈)
 m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 푸시 없음"
 ```
 
