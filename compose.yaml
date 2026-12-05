@@ -8,6 +8,7 @@ services:
     environment:
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env (see .env.example)}"
       # 계정: docker compose exec notebook node scripts/create-user.mjs 이메일
+      # 계정별 AI 모델: docker compose exec notebook node scripts/set-user-models.mjs 이메일 [모델,모델,… | --reset]
       LITELLM_BASE_URL: "${LITELLM_BASE_URL:-}"
       LITELLM_MODEL: "${LITELLM_MODEL:-}"
       LITELLM_API_KEY: "${LITELLM_API_KEY:-}"

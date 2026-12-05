@@ -1,3 +1,8 @@
+import { execFile, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { emptyDraft, emptyProposal, previewProposal, readEditableProposal, requestLabels, type Draft } from "../../app/assistant-model";
@@ -9,7 +14,8 @@ import { GET as assistantGet, POST as assistantPost } from "./assistant";
 import { createSession } from "./auth";
 import { GET, PATCH } from "./prompts";
 
-// 계정별 AI 모델(SPEC-ASSIST-003)의 설정 API와 생성 요청을 PostgreSQL 18에서 확인한다. 관리자 설정 행은 시험이 직접 넣는다.
+// 계정별 AI 모델(SPEC-ASSIST-003)의 설정 API, 생성 요청, 관리자 스크립트를 PostgreSQL 18에서 확인한다.
+// 관리자 설정 행은 시험이 직접 넣거나 실제 스크립트를 실행해 만든다.
 // 로그인은 진짜 세션을 쓰고 쿠키만 가짜로 넣는다. LiteLLM은 전역 fetch를 대신하는 대역이다.
 const jar = vi.hoisted(() => ({ token: undefined as string | undefined }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (jar.token ? { value: jar.token } : undefined) }) }));
@@ -43,9 +49,27 @@ function fakeLiteLLM(status = 200) {
 // 새 계정과 로그인 세션을 만든다. setting이 있으면 관리자 설정 행도 직접 넣는다.
 async function account(setting?: { allowed: string[]; selected?: string }) {
   const id = newOwner("models");
-  await getDb().insert(users).values({ id, email: `${id}@example.test`, passwordHash: "unused", createdAt: Date.now() });
+  const email = `${id}@example.test`;
+  await getDb().insert(users).values({ id, email, passwordHash: "unused", createdAt: Date.now() });
   if (setting) await getDb().insert(assistantModels).values({ owner: id, ...setting });
-  return { id, token: await createSession(id) };
+  return { id, email, token: await createSession(id) };
+}
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const scriptPath = "scripts/set-user-models.mjs";
+const execute = promisify(execFile);
+
+// 스크립트의 자식 환경. 시험 DB를 쓰고, LITELLM_*는 extra로 넘긴 것만 넣는다.
+function childEnv(extra: Record<string, string>) {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("LITELLM_")) delete env[name];
+  return Object.assign(env, { DATABASE_URL: process.env.TEST_DATABASE_URL }, extra);
+}
+
+// 실제 관리자 스크립트를 실행한다. 출력은 표준 출력과 표준 오류를 합친 것이다.
+function script(args: string[], extra: Record<string, string> = {}) {
+  const run = spawnSync(process.execPath, [scriptPath, ...args], { cwd: root, env: childEnv(extra), encoding: "utf8", timeout: 30_000 });
+  return { status: run.status, output: run.stdout + run.stderr };
 }
 
 const rowOf = async (owner: string) => (await getDb().select().from(assistantModels).where(eq(assistantModels.owner, owner)))[0];
@@ -319,6 +343,220 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
       jar.token = (await account({ allowed: [] })).token;
       expect(await (await assistantRead("?status")).json()).toEqual({ ai: true, up: false });
       expect(litellm.calls).toHaveLength(1);
+    });
+  });
+
+  describe("관리자 스크립트 (scripts/set-user-models.mjs)", { timeout: 30_000 }, () => {
+    // @MX:NOTE: [AUTO] 스크립트(postgres.js 원시 SQL)가 쓰고 앱(drizzle)이 읽는 경계를 확인한다. 목록이 text[] 배열로 남지 않으면 여기서 드러난다.
+    // @MX:SPEC: SPEC-ASSIST-003
+    it("AC-001 전체 흐름: 스크립트가 정한 목록을 앱이 읽고, 고른 모델로 만든다", async () => {
+      aiMode();
+      const mine = await account();
+
+      const set = script([mine.email, "auto,strong"]);
+
+      expect(set.status, set.output).toBe(0);
+      expect(set.output).toContain("auto,strong");
+      expect(set.output).toContain("지금 쓰일 모델: auto");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto", "strong"], selected: null });
+      jar.token = mine.token;
+      const first = await GET();
+      const text = await first.clone().text();
+      expect(await modelsOf(first)).toEqual({ choices: ["auto", "strong"], selected: "auto" });
+      expect(text).not.toContain(litellmKey);
+      expect(text).not.toContain("model.test");
+      expect((await choose("strong")).status).toBe(200);
+      expect(await modelsOf(await GET())).toEqual({ choices: ["auto", "strong"], selected: "strong" });
+      const litellm = fakeLiteLLM();
+      expectDone(await organize());
+      expect(litellm.models()).toEqual(["strong"]);
+    });
+
+    it("AC-002: 보기는 아무것도 바꾸지 않고, --reset은 설정을 지워 앱과 보기 모두 기본 모델로 돌아간다", async () => {
+      aiMode();
+      const mine = await account({ allowed: ["auto", "strong"], selected: "strong" });
+
+      const view = script([mine.email], { LITELLM_MODEL: "auto" });
+      expect(view.status, view.output).toBe(0);
+      expect(view.output).toContain("허용 모델: auto,strong");
+      expect(view.output).toContain("고른 모델: strong");
+      expect(view.output).toContain("지금 쓰일 모델: strong");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto", "strong"], selected: "strong" });
+
+      const reset = script([mine.email, "--reset"], { LITELLM_MODEL: "auto" });
+      expect(reset.status, reset.output).toBe(0);
+      expect(await rowOf(mine.id)).toBeUndefined();
+
+      const again = script([mine.email], { LITELLM_MODEL: "auto" });
+      expect(again.status, again.output).toBe(0);
+      expect(again.output).toContain("기본 모델");
+      expect(again.output).toContain("지금 쓰일 모델: auto");
+
+      jar.token = mine.token;
+      const litellm = fakeLiteLLM();
+      expect(await modelsOf(await GET())).toEqual({ choices: ["auto"], selected: "auto" });
+      expectDone(await organize());
+      expect(litellm.models()).toEqual(["auto"]);
+
+      const bare = script([mine.email]);
+      expect(bare.status, bare.output).toBe(0);
+      expect(bare.output).toContain("기본 모델");
+      expect(bare.output).toContain("알 수 없어요");
+      expect(bare.output).not.toContain("undefined");
+    });
+
+    it("AC-005 1번: 다시 지정하면 새 목록에 없는 고른 모델을 지우고, 다음 생성은 새 첫 항목을 쓴다", async () => {
+      aiMode("base");
+      const mine = await account({ allowed: ["auto", "strong"], selected: "strong" });
+
+      const again = script([mine.email, " auto , other , auto ,"]);
+
+      expect(again.status, again.output).toBe(0);
+      expect(again.output).toContain("고른 모델을 지웠어요");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto", "other"], selected: null });
+      jar.token = mine.token;
+      const litellm = fakeLiteLLM();
+      expectDone(await organize());
+      expect(litellm.models()).toEqual(["auto"]);
+    });
+
+    it("새 목록에 있는 고른 모델은 남기고, 새 목록이 전부다", async () => {
+      const mine = await account({ allowed: ["auto", "strong"], selected: "strong" });
+
+      const again = script([mine.email, "other,strong"]);
+
+      expect(again.status, again.output).toBe(0);
+      expect(again.output).not.toContain("고른 모델을 지웠어요");
+      expect(again.output).toContain("지금 쓰일 모델: strong");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["other", "strong"], selected: "strong" });
+    });
+
+    it("AC-006: 가입되지 않은 이메일은 거절하고 설정 행을 만들지 않는다", async () => {
+      const count = async () => (await getDb().select({ owner: assistantModels.owner }).from(assistantModels)).length;
+      const before = await count();
+
+      const run = script(["ghost@example.com", "auto"]);
+
+      expect(run.status, run.output).toBe(1);
+      expect(run.output).toContain("가입된 계정이 없어요");
+      expect(await count()).toBe(before);
+    });
+
+    const twentyOne = Array.from({ length: 21 }, (_, index) => "model-" + index).join(",");
+    const badInputs: [string, (email: string) => string[], string[]][] = [
+      ["인자 없음", () => [], ["사용법"]],
+      ["틀린 이메일", () => ["not-an-email", "auto"], ["이메일 형식"]],
+      ["빈 목록", (email) => [email, ","], ["모델 이름이 없어요"]],
+      ["공백이 든 이름", (email) => [email, "bad name"], ["쓸 수 없는 모델 이름", "bad name"]],
+      ["-로 시작하는 이름", (email) => [email, "-x"], ["쓸 수 없는 모델 이름", "-x"]],
+      ["목록과 --reset을 함께", (email) => [email, "auto", "--reset"], ["사용법"]],
+      ["이름 21개", (email) => [email, twentyOne], ["20개"]],
+      ["129자 이름", (email) => [email, "a".repeat(129)], ["128자"]],
+    ];
+
+    it.each(badInputs)("AC-008 %s: 이유를 알리고 목록을 바꾸지 않는다", async (_label, args, expected) => {
+      const mine = await account({ allowed: ["auto"] });
+
+      const run = script(args(mine.email));
+
+      expect(run.status, run.output).toBe(1);
+      for (const text of expected) expect(run.output).toContain(text);
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto"], selected: null });
+    });
+
+    it("인자·이메일·목록 검사는 DATABASE_URL 확인과 DB 연결보다 먼저다", () => {
+      for (const args of [[], ["not-an-email"], ["someone@example.test", "bad name"]]) {
+        const run = script(args, { DATABASE_URL: "" });
+        expect(run.status, run.output).toBe(1);
+        expect(run.output).not.toContain("DATABASE_URL이 필요해요");
+      }
+      const run = script(["someone@example.test"], { DATABASE_URL: "" });
+      expect(run.status, run.output).toBe(1);
+      expect(run.output).toContain("DATABASE_URL이 필요해요");
+    });
+
+    it("이메일은 앞뒤 공백을 지우고 소문자로 바꿔 찾는다", async () => {
+      const mine = await account({ allowed: ["auto"] });
+
+      const run = script([`  ${mine.email.toUpperCase()}  `]);
+
+      expect(run.status, run.output).toBe(0);
+      expect(run.output).toContain("허용 모델: auto");
+    });
+
+    it("보기: 쓸 수 있는 이름이 없는 설정은 지금 쓰일 모델을 정할 수 없다고 알린다", async () => {
+      const mine = await account({ allowed: ["bad name"] });
+
+      const run = script([mine.email], { LITELLM_MODEL: "auto" });
+
+      expect(run.status, run.output).toBe(0);
+      expect(run.output).toContain("지금 쓰일 모델: 정할 수 없어요");
+    });
+
+    it("AC-009 f: LiteLLM에 닿지 않으면 확인하지 못했다고 경고한 뒤 저장하고, 키와 DB 주소를 출력하지 않는다", async () => {
+      const mine = await account();
+
+      const run = script([mine.email, "auto,strong"], { LITELLM_BASE_URL: "http://127.0.0.1:9", LITELLM_API_KEY: litellmKey });
+
+      const database = process.env.TEST_DATABASE_URL as string;
+      expect(run.status, run.output).toBe(0);
+      expect(run.output).toContain("확인하지 못했어요");
+      expect(run.output).not.toContain(litellmKey);
+      expect(run.output).not.toContain(database);
+      expect(run.output).not.toContain(new URL(database).password);
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto", "strong"], selected: null });
+    });
+
+    it("LiteLLM 목록에 없는 이름은 경고하고 저장하며, 앱과 같은 키로 한 번 조회한다", async () => {
+      const seen: string[] = [];
+      const server = createServer((request, response) => {
+        seen.push(`${request.method} ${request.url} ${request.headers.authorization}`);
+        response.end(JSON.stringify({ data: [{ id: "auto" }] }));
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      try {
+        const mine = await account();
+        const { port } = server.address() as AddressInfo;
+        // 같은 프로세스의 서버가 답해야 하므로 spawnSync로 막지 않고 실행한다.
+        const run = await execute(process.execPath, [scriptPath, mine.email, "auto,strong"], {
+          cwd: root, timeout: 30_000, env: childEnv({ LITELLM_BASE_URL: `http://127.0.0.1:${port}/v1`, LITELLM_API_KEY: litellmKey }),
+        });
+        const output = run.stdout + run.stderr;
+
+        expect(output.match(/경고:.*/g)).toEqual([expect.stringContaining("strong")]);
+        expect(output).not.toContain(litellmKey);
+        expect(seen).toEqual([`GET /v1/models Bearer ${litellmKey}`]);
+        expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto", "strong"], selected: null });
+      } finally {
+        server.close();
+      }
+    });
+
+    it("DATABASE_URL이 잘못돼도 주소와 비밀번호를 출력하지 않는다", () => {
+      const run = script(["someone@example.test"], { DATABASE_URL: "postgres://user:pn-secret-password@[bad" });
+
+      expect(run.status).toBe(1);
+      expect(run.output).toContain("DB 작업에 실패했어요");
+      expect(run.output).not.toContain("pn-secret-password");
+    });
+
+    it("AC-013 2번: 목록을 줄인 뒤 실패한 작업을 다시 시도하면 새 목록의 모델로 한 번만 부른다", async () => {
+      aiMode();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const mine = await account({ allowed: ["auto", "strong"], selected: "strong" });
+      jar.token = mine.token;
+      const litellm = fakeLiteLLM(400);
+      const failed = await organize();
+      expectFailed(failed);
+
+      const narrowed = script([mine.email, "auto"]);
+      expect(narrowed.status, narrowed.output).toBe(0);
+      const retried = await assistantPost(jsonRequest("http://localhost/api/assistant", "POST", { action: "resume", id: failed.id }));
+
+      expect(retried.status).toBe(200);
+      expectFailed(((await retried.json()) as { draft: Draft }).draft);
+      expect(litellm.models()).toEqual(["strong", "auto"]);
+      expect(JSON.stringify(litellm.calls.slice(1))).not.toContain("strong");
     });
   });
 });

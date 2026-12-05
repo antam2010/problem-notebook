@@ -380,30 +380,147 @@ checks=33 failed=23
 - 저장하는 동안의 변경은 알림 없이 버려진다(보통 저장 한 번의 짧은 동안).
 - 키보드 고르기는 Linux 헤드리스 크롬에서만 확인했다. 화살표 키 동작은 운영체제마다 다르다.
 
+### M4 — 관리자 스크립트와 운영 이미지 (2026-12-05, manager-develop, cycle_type ddd)
+
+#### 시작 확인
+
+- `git rev-parse --show-toplevel` → 이 에이전트의 작업 트리, `git rev-parse --short HEAD` → `debbc3a`. 오케스트레이터가 `debbc3a`를 fast-forward하고 화면 확인 35/35, typecheck 0, lint 0을 다시 확인했으며, U6의 라이브러리 재사용 판단을 받아들였다.
+
+#### ANALYZE · PRESERVE
+
+- `scripts/create-user.mjs`의 틀(인자 검사 → `DATABASE_URL` 확인 → `postgres()` → 트랜잭션 → `sql.end()`)을 따른다. 로그인은 이메일을 소문자로 찾는다(`runtime/node/session.ts`).
+- postgres.js는 주소가 잘못되면 `new URL` 오류를 던지고, 그 오류의 `input`에 `DATABASE_URL` 전체(비밀번호 포함)가 담긴다. 새 스크립트는 오류 객체를 찍지 않는다.
+- 구현 전(RED, `m4-red.txt`): `Tests 20 failed | 16 passed (36)`. 실패한 20개는 모두 새 스크립트 시험이고, `Cannot find module '…/scripts/set-user-models.mjs'`였다.
+
+#### IMPROVE
+
+- `scripts/set-user-models.mjs`: 인자·이메일·목록 검사 → `DATABASE_URL` 확인 → LiteLLM 대조(트랜잭션 밖, 경고만) → 트랜잭션 하나. 지정은 바꾸기 전의 고른 모델을 `for update`로 잠가 읽고, upsert 한 문장에서 새 목록에 없는 고른 모델을 지운다.
+- `Dockerfile` COPY 두 줄, `.github/workflows/ci.yml`의 이미지 안 확인 단계, `compose.yaml` 실행 주석.
+- 첫 typecheck에서 시험 도우미 `childEnv`의 타입 단언 오류(TS2352)가 나와, `process.env`를 복사해 `LITELLM_*`만 지우는 방식으로 고쳤다. CI 단계의 실패 메시지는 사용법 문구 누락과 종료 코드를 나눠 이유가 보이게 고쳤다.
+
+#### 품질 게이트 (plan.md §E, M4 최종 코드)
+
+| 게이트 | 상태 | 실제 출력 (파일) |
+|---|---|---|
+| `npm run lint` | PASS | 종료 코드 0, `8 problems (0 errors, 8 warnings)` (`m4-lint.txt`) |
+| `npm run typecheck` | PASS | 종료 코드 0 (`m4-typecheck.txt`) |
+| `npm run test:db -- --coverage` | PASS | `Test Files 19 passed (19)`, `Tests 610 passed (610)` (`m4-coverage.txt`) |
+| 커버리지 하한 | PASS | Statements 81.49%(≥55), Branches 76.15%(≥41), Functions 87.09%(≥59), Lines 83.77%(≥59) |
+| 새 코드 85% 이상 | PASS | `runtime/assistant-models.ts`, `runtime/node/prompts.ts`, `runtime/node/assistant.ts` 100%, `runtime/assistant-service.ts` 90.98 / 85 / 100 / 97.7 (`m4-module-coverage.txt`). `.mjs`는 실행 시험 20개, `.tsx`는 화면 확인 35개 |
+| `npm run build:node` / `npm run build` | PASS | 둘 다 종료 코드 0 (`m4-build-node.txt`, `m4-build-sites.txt`) |
+| `docker build -t pn-check .` | PASS | 종료 코드 0 (`m4-docker-build.txt`). 이미지 `pn-check`는 남겨 두었다 |
+| 이미지 안 사용법 | PASS | `docker run --rm pn-check node scripts/set-user-models.mjs` → 종료 코드 1, 사용법 출력, 모듈 오류와 경고 0줄 (`m4-image-usage.txt`) |
+| Sites 불변 | PASS | `git merge-base origin/main HEAD` → `3778d1ae2c23df34c2225b994ff327e5dc833df0`, `git diff --stat 3778d1ae… -- runtime/sites db/schema.ts drizzle` 출력 없음 |
+| 의존성 불변 | PASS | `git diff 3778d1ae… -- package.json package-lock.json` 출력 없음 |
+| LSP 진단 | 도구 없음 | typecheck와 lint로 대신했다 |
+| plan.md §I MX 태그 | PASS | 아래 표 |
+
+#### 추가 확인
+
+- 운영 이미지 안의 실제 흐름(`m4-image-flow.sh`, 결과 `m4-image-flow.txt`, 일회용 PG18): 마이그레이션 → 계정 생성 → ` auto , strong ,auto` 지정(닿지 않는 LiteLLM 경고 뒤 저장) → 보기 → 저장 행 `{auto,strong}`, `text[]` → `--reset` → `LITELLM_MODEL` 없는 보기 `알 수 없어요` → 가입되지 않은 이메일 종료 코드 1. 출력에 DB 비밀번호와 키 0건, 남은 컨테이너·네트워크 0개.
+- CI 새 단계(`m4-ci-step.mjs`로 `ci.yml`의 `run` 본문을 꺼내 `bash -e`): 정상 이미지에서 종료 코드 0 `admin script OK`, 규칙 모듈을 지운 이미지에서 종료 코드 1(`ERR_MODULE_NOT_FOUND`, `usage message is missing`). 임시 태그 `problem-notebook:ci`는 지웠다.
+- 화면 확인 재실행(`m4-browser-check.txt`): `checks=35 failed=0`.
+
+#### 전체 인수 기준 (M4 최종 트리)
+
+사례 이름은 `npm run test:db -- --reporter=verbose`(`m4-final-verbose.txt`, 610 통과, 실패 0)의 `✓` 줄이다.
+
+| 인수 기준 | 상태 | 확인 |
+|---|---|---|
+| AC-ASSIST-003-001 | PASS | `✓ AC-001: 두 모델을 받은 계정은…`(설정 API·생성), `✓ AC-001 전체 흐름: 스크립트가 정한 목록을 앱이 읽고, 고른 모델로 만든다`, 화면 `[AC-001]` 줄 모두 PASS(`m4-browser-check.txt`) |
+| AC-ASSIST-003-002 | PASS | `✓ AC-002: 보기는 아무것도 바꾸지 않고, --reset은 설정을 지워 앱과 보기 모두 기본 모델로 돌아간다`(보기 문구, 행 삭제, `기본 모델`·`auto`, 앱 `["auto"]`, `알 수 없어요`, `undefined` 없음) |
+| AC-ASSIST-003-003 | PASS | `✓ AC-003: 설정이 없는 계정은 기본 모델을 보고 쓰며…` |
+| AC-ASSIST-003-004 | PASS | `✓ AC-004: 모델 하나만 받은 계정은…`, 화면 `[AC-004]` 1280px·390px PASS |
+| AC-ASSIST-003-005 | PASS | `✓ AC-005 1번: 다시 지정하면 새 목록에 없는 고른 모델을 지우고…`(` auto , other , auto ,` → `auto,other`), `✓ AC-005: 고른 모델이 목록에 없으면…`(`gone`) |
+| AC-ASSIST-003-006 | PASS | `✓ AC-006: 가입되지 않은 이메일은 거절하고 설정 행을 만들지 않는다` |
+| AC-ASSIST-003-007 | PASS | `✓ AC-007: 허용 밖 모델과 설정 없는 계정의 저장은 400…`, 저장 400 본문은 `{"error":"고를 수 없는 모델이에요."}`(감사 N11) |
+| AC-ASSIST-003-008 | PASS | `✓ AC-008` 8가지(인자 없음, 틀린 이메일, 빈 목록, 공백이 든 이름, `-x`, 목록과 `--reset`, 21개, 129자): 종료 코드 1, 표의 문구, 목록 `auto` 그대로 |
+| AC-ASSIST-003-009 | PASS | a~e: `runtime/assistant-models.test.ts` 「LiteLLM 대조」, f: `✓ AC-009 f: LiteLLM에 닿지 않으면 확인하지 못했다고 경고한 뒤 저장하고, 키와 DB 주소를 출력하지 않는다` |
+| AC-ASSIST-003-010 | PASS | `✓ AC-010: 사진이 있는 작업은 고른 모델과 관계없이 공용 사진 모델로 만든다` |
+| AC-ASSIST-003-011 | PASS | `✓ AC-011` 두 경우(`LITELLM_MODEL`, `LITELLM_BASE_URL`이 빈 값) |
+| AC-ASSIST-003-012 | PASS | `runtime/node/assistant-status.test.ts` 4개 `✓`. a는 원본+대역 사본도 통과(M2 `m2-ac012a.txt`) |
+| AC-ASSIST-003-013 | PASS | `✓ AC-013: LiteLLM이 거절하면…`, `✓ AC-013 2번: 목록을 줄인 뒤 실패한 작업을 다시 시도하면 새 목록의 모델로 한 번만 부른다` |
+| AC-ASSIST-003-014 | PASS | `✓ AC-014: 정할 수 없는 계정은 빈 목록이고…` |
+| AC-ASSIST-003-015 | PASS | Sites diff 출력 없음, 두 빌드 종료 코드 0, `docker build`와 이미지 안 사용법(위 품질 게이트) |
+
+#### MX 태그 보고 (plan.md §I)
+
+| 파일 | 대상 | 태그 |
+|---|---|---|
+| `runtime/assistant-models.ts` | 파일 머리 | `@MX:NOTE` |
+| `runtime/assistant-models.ts` | `resolveModel` | `@MX:ANCHOR` + `@MX:REASON` (호출 역할 4곳: 설정 읽기, 생성, 상태 확인, 스크립트) |
+| `runtime/assistant-models.ts` | `modelsEndpoint` | `@MX:NOTE` |
+| `runtime/node/assistant.ts` | `generate` | `@MX:NOTE` |
+| `runtime/node/assistant.ts` | `available` | `@MX:NOTE` |
+| `runtime/node/prompts.ts` | 모델 저장(`chooseModel`) | `@MX:ANCHOR` + `@MX:REASON` |
+| `runtime/assistant-service.ts` | `available` 형식 | `@MX:NOTE` |
+| `scripts/set-user-models.mjs` | 지정 명령(`assign`) | `@MX:WARN` + `@MX:REASON` |
+| `app/prompt-settings.tsx` | "AI 모델" 고르기(`pickModel`) | `@MX:NOTE` |
+| `runtime/node/assistant-models.db.test.ts` | 스크립트 왕복 시험 | `@MX:NOTE` |
+
+모두 `[AUTO]`와 `@MX:SPEC: SPEC-ASSIST-003`을 달았다. 파일당 한도 안이다. `db/postgres/schema.ts`, `Dockerfile`, 스크립트 머리 주석은 일반 주석이다.
+
+#### 증거 (Evidence)
+
+구현 전(`m4-red.txt`) 발췌. 절대 경로는 줄였다.
+
+```
+AssertionError: expected 'node:internal/modules/cjs/loader:1568…' to contain '가입된 계정이 없어요'
+Error: Cannot find module '…/scripts/set-user-models.mjs'
+      Tests  20 failed | 16 passed (36)
+```
+
+M4 최종 확인(`m4-coverage.txt`, `m4-image-usage.txt`) 발췌.
+
+```
+test:db coverage exit=0
+ Test Files  19 passed (19)
+      Tests  610 passed (610)
+in-image usage exit=1
+사용법: node scripts/set-user-models.mjs 이메일 [모델,모델,… | --reset]
+```
+
+#### 기준선 (Baseline)
+
+- 비교 기준은 `debbc3a`(590/590)이다. 위 값은 `debbc3a`에 M4 변경을 더한 작업 트리에서 쟀고, 그 내용이 M4 커밋이 된다. 늘어난 20개는 스크립트 시험이다.
+
+#### 미검증 (Gaps)
+
+- 배포된 LiteLLM의 `GET /v1/models` 응답(plan.md §B.3 U1)과 kubectl 실행은 배포 때 확인해야 한다. 실제 LiteLLM은 쓰지 않았다.
+- 실제 휴대폰, Safari, Firefox(U3). Node 22.13~22.17에서의 타입 지우기(U5, 스크립트는 운영 이미지와 CI의 Node 24에서만 돈다).
+- 푸시하지 않아 CI는 돌지 않았다. 새 CI 단계는 `run` 본문만 로컬에서 실행했다.
+- LSP 진단 도구는 없다.
+
+#### 남은 위험 (Residual risk)
+
+- LiteLLM 대조는 경고만 하므로 오타도 저장된다. 그 계정의 작업은 다시 지정할 때까지 실패한다(D23, plan.md §G R6).
+- 범위 밖 발견: `scripts/create-user.mjs`는 `DATABASE_URL`이 잘못되면 오류의 `input`으로 비밀번호까지 출력한다(`m4-create-user-probe.txt`: 가짜 비밀번호가 출력에 1줄). plan.md §A.5의 보존 파일이라 고치지 않았다. 후속 후보다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-run_status: in-progress        # M1~M3 완료, M4 남음
-milestone_completed: M3
-run_complete_at: pending
-run_commit_sha: pending        # M3 커밋 SHA는 다음 마일스톤에서 채운다
+run_status: complete            # M1~M4 완료, 인수 기준 15개 통과. CI는 푸시 뒤에 돈다
+milestone_completed: M4
+run_complete_at: 2026-12-05T13:44:47+09:00
+run_commit_sha: PENDING-BACKFILL   # M4 커밋의 SHA. 바로 뒤의 작은 커밋에서 채운다
 milestone_commits:
   m1: cd554d0
   m2: 1dd6c06
-ac_pass_count: 7
-ac_pass: [AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-007, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-014]
-ac_partial_pass: [AC-ASSIST-003-001, AC-ASSIST-003-005, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-013]
+  m3: debbc3a
+  m4: PENDING-BACKFILL
+ac_pass_count: 15
+ac_pass: [AC-ASSIST-003-001, AC-ASSIST-003-002, AC-ASSIST-003-003, AC-ASSIST-003-004, AC-ASSIST-003-005, AC-ASSIST-003-006, AC-ASSIST-003-007, AC-ASSIST-003-008, AC-ASSIST-003-009, AC-ASSIST-003-010, AC-ASSIST-003-011, AC-ASSIST-003-012, AC-ASSIST-003-013, AC-ASSIST-003-014, AC-ASSIST-003-015]
 ac_fail_count: 0
 preserve_list_post_run_count: 0   # plan.md §A.5 파일 중 바뀐 것 없음
-l44_pre_commit_fetch: "M3: git fetch origin main 뒤 origin/main...HEAD = 0 4"
+l44_pre_commit_fetch: "M4: git fetch origin main 뒤 origin/main...HEAD = 0 5"
 l44_post_push_fetch: not-applicable   # 푸시하지 않음
 new_warnings_or_lints_introduced: 0
 cross_platform_build:
-  build_node: pass             # M3 트리
-  build_sites: pass            # M3 트리
-  docker_build: not-run        # M4
-total_run_phase_files: 16      # M1 8개 + M2 6개 + M3 화면·스타일 2개(progress.md는 한 번만 셈)
-m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, 푸시 없음"
+  build_node: pass
+  build_sites: pass
+  docker_build: pass              # pn-check, AC-ASSIST-003-015
+total_run_phase_files: 20         # plan.md §A.4의 18개(생성 3개, 선택 2개 포함) + spec.md + progress.md
+m1_to_mN_commit_strategy: "마일스톤마다 커밋 하나, M4 SHA를 채우는 작은 커밋, 푸시 없음"
 ```
 
 ## §E.4 Sync-phase Audit-Ready Signal
