@@ -78,10 +78,28 @@ async function clear(tx, owner) {
   return [removed.length ? "관리자 설정을 지웠어요." : "지울 관리자 설정이 없어요.", `이제 기본 모델(LITELLM_MODEL)을 써요: ${fallback || unknownName}`];
 }
 
+// DB 오류를 보여 주는 한 곳이다. 이 출력은 운영자의 터미널 기록과 kubectl 로그에 남는다.
+// @MX:NOTE: [AUTO] 연결하기 전의 오류는 문구를 숨기고 오류 코드(없으면 이름)만 보여 준다. DATABASE_URL의 조각이 드라이버·서버 문구에 담기기 때문이다.
+// @MX:SPEC: SPEC-ASSIST-003
+// 인코딩하지 않은 비밀번호는 호스트나 DB 이름으로 잘린다. 그 조각이 드라이버의 문구(getaddrinfo ENOTFOUND …)와
+// 서버의 문구(database "…" does not exist)에 나온다. 주소를 해석하지 못한 오류는 input 속성에 주소 전체를 담으므로 오류 객체도 통째로 찍지 않는다.
+// 연결한 뒤의 SQL 오류 문구에는 주소가 담기지 않으므로 그대로 보여 준다.
+let connected = false;
+
+function reason(error) {
+  if (connected) return error instanceof Error ? error.message : "알 수 없는 오류";
+  return `DB에 연결하지 못했어요. DATABASE_URL(비밀번호의 특수 문자는 퍼센트 인코딩)과 DB 상태를 확인해 주세요. (오류 코드: ${error?.code ?? error?.name ?? "알 수 없음"})`;
+}
+
+// postgres()의 동기 오류와 await의 거절은 아래 catch가 받는다. 드라이버가 await 밖에서 던지는 오류(예: 호스트 목록의 잘못된 포트)는 이 핸들러가 받는다.
+process.on("uncaughtException", (error) => fail(`DB 작업에 실패했어요: ${reason(error)}`));
+
 let sql;
 try {
   sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10 });
   const lines = await sql.begin(async (tx) => {
+    // 이 함수는 BEGIN이 끝난 뒤에 불린다. 접속, 인증, DB 이름 확인을 지났으니 이 뒤의 오류는 연결 오류가 아니다.
+    connected = true;
     const [user] = await tx`select id from users where email = ${email}`;
     if (!user) return null;
     if (reset) return clear(tx, user.id);
@@ -93,8 +111,7 @@ try {
     process.exitCode = 1;
   }
 } catch (error) {
-  // 오류 객체를 그대로 찍지 않는다. DATABASE_URL이 잘못되면 오류의 input 값에 주소와 비밀번호가 담긴다.
-  console.error(`DB 작업에 실패했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`);
+  console.error(`DB 작업에 실패했어요: ${reason(error)}`);
   process.exitCode = 1;
 } finally {
   await sql?.end();

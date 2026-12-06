@@ -566,6 +566,35 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
       expect(run.output).not.toContain("pn-secret-password");
     });
 
+    // 형식이 틀린 주소의 여러 모양은 DB 없이 runtime/node/set-user-models.test.ts에서 확인한다. 이 시험은 서버가 답하는 경우만 맡는다.
+    it("스킴이 없는 주소: 서버가 DB 이름으로 돌려주는 문구에도 비밀번호 조각이 없다", () => {
+      // 스킴이 없으면 드라이버는 비밀번호부터 DB 이름으로 읽고, 서버는 "database ... does not exist"로 그 이름을 되돌려 준다.
+      // 호스트·사용자·비밀번호는 PG* 변수로 정해 서버에 닿게 한다.
+      const database = new URL(process.env.TEST_DATABASE_URL as string);
+      const fake = "FAKE-pw-9f3c1d7a";
+      const url = `notebook:${fake}@${database.host}${database.pathname}`;
+
+      const run = script(["someone@example.test"], {
+        DATABASE_URL: url, PGHOST: database.hostname, PGPORT: database.port, PGUSER: database.username, PGPASSWORD: database.password,
+      });
+
+      expect(run.status, run.output).toBe(1);
+      for (const hidden of [fake, "9f3c1d7a", url, database.password]) expect(run.output).not.toContain(hidden);
+      expect(run.output).toContain("(오류 코드: 3D000)");
+    });
+
+    it("연결한 뒤의 SQL 오류는 서버가 알려 주는 문구를 그대로 보여 준다", async () => {
+      const mine = await account({ allowed: ["auto"] });
+      // 읽기 전용으로 연결하면 서버가 지우기를 거절한다. 이미 연결된 뒤의 오류라 문구에 주소나 비밀번호가 담기지 않는다.
+      const url = `${process.env.TEST_DATABASE_URL}?default_transaction_read_only=on`;
+
+      const run = script([mine.email, "--reset"], { DATABASE_URL: url });
+
+      expect(run.status, run.output).toBe(1);
+      expect(run.output.trim()).toBe("DB 작업에 실패했어요: cannot execute DELETE in a read-only transaction");
+      expect(await rowOf(mine.id)).toEqual({ owner: mine.id, allowed: ["auto"], selected: null });
+    });
+
     it("AC-013 2번: 목록을 줄인 뒤 실패한 작업을 다시 시도하면 새 목록의 모델로 한 번만 부른다", async () => {
       aiMode();
       vi.spyOn(console, "error").mockImplementation(() => {});

@@ -699,6 +699,72 @@ in-image usage exit=1
 - 문서가 `/login`에 있는 동안 차례가 온 선택은 로그아웃 여부와 관계없이 보내지 않고 버린다. 앞 계정이 같은 탭에서 다시 로그인해도 보내지 않는다.
 - PR 설명으로 넘긴 지적: F15, F16, F18(감사 스크립트의 `B's row changed` 기준과 AC 확인 방법 문구), F19(`app/login/page.test.ts`의 남은 대역), F20(spec.md D15 문구), F21.
 
+### 사후 보안 강화: 관리자 스크립트가 DATABASE_URL의 비밀번호 조각을 출력하지 않게 함 (2026-12-06, manager-develop, cycle_type tdd)
+
+- 사용자 결정(2026-12-06): sync 단계 뒤의 보안 강화다. `scripts/set-user-models.mjs`의 마지막 `catch`가 모든 실패에 `error.message`를 찍어, 잘못된 `DATABASE_URL`에서 비밀번호 조각이 출력된다. 비밀번호의 인코딩하지 않은 `@`와 `/`가 드라이버에서 호스트 이름으로 잘리면 그 조각이 `getaddrinfo ENOTFOUND <조각>` 문구에 나온다. 인수 기준 16개와 SPEC 본문은 그대로다.
+- 같은 종류의 결함을 로컬 브랜치 `fix/database-url-redaction`(PR #8)이 `scripts/create-user.mjs`, `scripts/migrate-postgres.mjs`, `db/postgres/index.ts`에서 고쳤다. 그 브랜치는 합치거나 불러오지 않았고 방식만 따랐다. PR #8이 바꾸는 파일(`git diff --name-only main...fix/database-url-redaction`: `CHANGELOG.md`, `db/` 아래 5개, `scripts/create-user.mjs`, `scripts/migrate-postgres.mjs`, `test/connection.ts`, `test/run-script.ts`)과 이번 변경은 경로가 겹치지 않는다. 시험 도우미는 PR #8의 `test/run-script.ts`와 부딪히지 않게 새 시험 파일 안에 두었다. PR #8이 합쳐진 뒤 하나로 모으는 일은 후속 후보다.
+- 시작 확인: `git fetch origin main`, `git merge-base --is-ancestor HEAD worktree-assistant-models` → 종료 0, `git merge --ff-only worktree-assistant-models` → HEAD `0f5cb69`. `npm ci` 종료 0. `.env`는 읽지 않았다.
+- 바꾸지 않은 것: `sync_commit_sha`, §E.3, §E.4, spec.md·plan.md·acceptance.md, README.md, CHANGELOG.md. README(176행)와 CHANGELOG(26행)의 "`DATABASE_URL`을 출력하지 않는다"는 문장은 이 수정 뒤에도 맞다.
+- 수정 커밋: (SHA는 바로 뒤 기록 커밋에서 채운다). 증거는 `.moai/state/verify/SPEC-ASSIST-003/`(git 제외)의 `fix5-` 파일이다.
+
+#### 재현 (고치기 전, HEAD `0f5cb69`)
+
+- 보고된 주소로 직접 실행: `DATABASE_URL='postgresql://notebook:a@FAKEPW-probe-1234/x@127.0.0.1:1/notebook' node scripts/set-user-models.mjs someone@example.test` → `DB 작업에 실패했어요: getaddrinfo ENOTFOUND FAKEPW-probe-1234`, 종료 1.
+- 실패하는 시험을 먼저 썼다(`fix5-red.txt`). DB 없이 도는 새 파일 `runtime/node/set-user-models.test.ts`는 12개 중 10개가 실패했다(주소 모양 10개 전부). 접속 전 안내 2개는 통과했다(바뀌면 안 되는 동작). 시험은 `PGHOST=127.0.0.1`, `PGPORT=1`(닫힌 포트)로 돌려 어떤 서버에도 닿지 않는다. 고치기 전 출력은 다음과 같다.
+
+| 주소 모양 | 고치기 전 출력 | 어긋난 점 |
+|---|---|---|
+| 닫히지 않은 호스트 대괄호, 숫자가 아닌 포트, 범위를 벗어난 포트, 인코딩하지 않은 `#`, 따옴표까지 넣은 값(5개) | `DB 작업에 실패했어요: Invalid URL` | 오류 코드가 없다 |
+| 잘못된 퍼센트 인코딩 | `DB 작업에 실패했어요: URI malformed` | 오류 코드도 이름도 없다 |
+| 인코딩하지 않은 `@`와 `/` | `DB 작업에 실패했어요: getaddrinfo ENOTFOUND FAKE-pw-9f3c1d7a.invalid` | 비밀번호 조각이 출력된다(보고된 결함) |
+| 스킴이 없는 값, 형식은 맞지만 연결할 수 없는 주소(2개) | `DB 작업에 실패했어요: connect ECONNREFUSED 127.0.0.1:1` | 드라이버 문구가 그대로 나온다. 조각은 없다 |
+| 둘째 호스트의 포트가 잘못된 목록 | Node의 처리되지 않은 오류 출력(`node:net:1754`, `at lookupAndConnect`, `RangeError [ERR_SOCKET_BAD_PORT]`) | 스택이 출력되고 안내가 없다 |
+
+- PostgreSQL 18에서 새 시험 둘(`fix5-red.txt` 둘째 묶음, `1 failed | 1 passed | 46 skipped (48)`). 스킴이 없는 주소는 실패했다. 서버가 비밀번호 조각이 든 DB 이름을 되돌려 주고 스크립트가 그대로 출력했다: `database "AKE-pw-9f3c1d7a@127.0.0.1:52515/notebook_test" does not exist`. 연결한 뒤의 SQL 오류 시험은 통과했다. 서버가 알려 주는 문구(`cannot execute DELETE in a read-only transaction`)를 지금도 그대로 보여 주기 때문이며, 고친 뒤에도 지켜야 할 동작이다.
+
+#### 수정
+
+| 파일 | 수정 |
+|---|---|
+| `scripts/set-user-models.mjs` | 연결하기 전(첫 질의 `BEGIN`이 끝나기 전)의 오류는 드라이버 문구를 숨기고 `DB 작업에 실패했어요: DB에 연결하지 못했어요. DATABASE_URL(비밀번호의 특수 문자는 퍼센트 인코딩)과 DB 상태를 확인해 주세요. (오류 코드: <코드, 없으면 이름>)` 한 줄만 보인다. 연결한 뒤(`sql.begin` 콜백 안)의 SQL 오류는 지금까지처럼 문구를 보인다. `await` 밖에서 던져지는 오류(호스트 목록의 잘못된 포트)는 `process.on("uncaughtException")`이 받아 같은 안내를 한 줄로 보이고 종료 코드 1로 끝낸다. 종료 코드, 기존 메시지, 사용법, 보기·바꾸기·`--reset`, LiteLLM 경고, DB 앞의 인자 검사는 그대로다. 이유를 `@MX:NOTE`(`@MX:SPEC`)로 적었다. 새로 불러오는 파일은 없다(이미지는 이 파일과 `runtime/assistant-models.ts`만 복사한다) |
+| `runtime/node/set-user-models.test.ts`(새 파일) | DB 없이 도는 시험 12개. 주소 모양 10개를 자식 프로세스로 돌려 종료 코드 1, 비밀번호·조각·주소 없음, 오류 객체·스택 없음, 오류 코드를 붙인 안내 한 줄만 남음을 확인한다. 접속 전 안내 2개(사용법, `DATABASE_URL이 필요해요.`)가 그대로인지도 확인한다 |
+| `runtime/node/assistant-models.db.test.ts` | PostgreSQL 18 시험 2개를 "관리자 스크립트" 묶음에 더했다. 스킴이 없는 주소(서버가 DB 이름을 되돌려 주는 경우)와, 연결한 뒤의 SQL 오류가 문구를 그대로 보이는 경우다. 기존 시험은 바꾸지 않았다. 한 모양만 보던 기존 시험("DATABASE_URL이 잘못돼도 주소와 비밀번호를 출력하지 않는다")은 그대로 두었고 같은 모양을 새 시험도 포함한다 |
+
+#### 확인 (수정 커밋 내용)
+
+| 확인 | 상태 | 실제 출력 (파일) |
+|---|---|---|
+| DB 없이 도는 새 시험 | PASS | `Test Files 1 passed (1)`, `Tests 12 passed (12)`. 허용 오류 코드 하나를 더한 최종 시험 파일로 다시 돌린 결과도 12/12이고, 연속 3회 모두 12/12다 (`fix5-green.txt`, `fix5-stability.txt`) |
+| PostgreSQL 18의 `assistant-models.db.test.ts` 전체 | PASS | `Tests 48 passed (48)`. 새 시험 둘과 기존 관리자 스크립트 시험이 모두 들어 있다 (`fix5-green.txt`) |
+| `npm run lint` | PASS | 종료 0, `8 problems (0 errors, 8 warnings)`. 기준선과 같고 상한 9 안이며, 바뀐 파일의 지적은 0이다 (`fix5-lint.txt`) |
+| `npm run typecheck` | PASS | 종료 0 (`fix5-typecheck.txt`) |
+| `npm run test:db -- --coverage` | PASS | `Test Files 20 passed (20)`, `Tests 634 passed (634)`(수정 4회차 기록의 620 + 새 시험 14와 같다). 구문 81.51 / 분기 76.15 / 함수 87.09 / 줄 83.79로 수정 4회차 기록과 같다 (`fix5-coverage.txt`) |
+| `npm run build:node` / `npm run build` | PASS | 둘 다 종료 0 (`fix5-build-node.txt`, `fix5-build.txt`) |
+| `docker build` | PASS | 종료 0, 이미지 `pn-fix5-green` (`fix5-docker-build.txt`) |
+| 이미지 안 사용법 | PASS | `docker run --rm pn-fix5-green node scripts/set-user-models.mjs` → 사용법 4줄, 종료 1, 모듈 오류·경고 0줄 (`fix5-image-usage.txt`) |
+| 이미지 안 실행(임시 PostgreSQL 18, 게시 포트 없음) | PASS | 이미지의 마이그레이션 종료 0. 좋은 주소: 바꾸기 종료 0(`허용 모델: auto,strong`), 보기 종료 0. 나쁜 주소: 보고된 `@`·`/` 주소 → `(오류 코드: ENOTFOUND)`, 종료 1, `FAKEPW-probe-1234` 없음. 스킴 없는 값(서버가 DB 이름을 되돌려 주는 경우) → `(오류 코드: 3D000)`, 종료 1 (`fix5-image-run.txt`) |
+| Sites·D1·의존성 | PASS | 3778d1a 대비 `runtime/sites db/schema.ts drizzle drizzle.config.ts worker vite.config.ts cloudflare-env.d.ts package.json package-lock.json` diff 0바이트 (`fix5-diff-sites-d1-deps.txt`) |
+| 새 마이그레이션·의존성 변경 없음 | PASS | 0f5cb69 대비 `drizzle-postgres db drizzle package.json package-lock.json` diff 0바이트. `drizzle-postgres/`는 0000~0005 그대로다 (`fix5-diff-migrations.txt`) |
+| 정리 | 완료 | 만든 컨테이너 `pn-fix5-db`, 네트워크 `pn-fix5-net`, 이미지 `pn-fix5-green`을 지웠다. 이미지·컨테이너(종료된 것 포함)·네트워크 목록이 시작 전과 같다(`fix5-docker-before-*.txt`와 `fix5-docker-after-*.txt`의 `diff` 종료 0). 다른 프로젝트의 것은 건드리지 않았다 |
+
+- 허용 오류 코드에 `CONNECT_TIMEOUT`을 더한 시험 파일 수정은 첫 게이트 뒤에 했다. 그래서 DB 없이 도는 시험, lint, typecheck, 커버리지, 빌드 둘, 이미지 확인은 그 최종 트리에서 다시 돌렸다. `assistant-models.db.test.ts` 48/48 한 줄만 수정 전 실행이다. 그 파일과 스크립트는 그 수정으로 바뀌지 않았고, 최종 트리의 전체 실행 634/634에 들어 있다.
+
+#### 미검증 (Gaps)
+
+- 비밀번호에 인코딩하지 않은 `@`와 `,`가 함께 든 주소는 여전히 끝나지 않는다. 드라이버는 `,`로 나뉜 조각을 호스트 목록으로 보고, 모든 호스트가 실패해도 오류를 올리지 않고 돌아가며 다시 시도한다(`node_modules/postgres/src/connection.js`의 `error()`가 늘지 않는 `retries`로 오류를 삼킨다. `NODE_DEBUG=net`으로 두 호스트를 번갈아 시도하는 것을 확인했다). `postgresql://notebook:p@ss,FAKE-pw-9f3c1d7a@127.0.0.1:1/notebook`로 실행하면 고친 스크립트와 고치기 전 스크립트 모두 20초 안에 끝나지 않고(종료 124) 출력은 없다(`fix5-f9-hang.txt`). 비밀값 출력은 없고, 앞서 PR 설명으로 넘긴 지적 F9와 같은 동작이다. 이번 범위(출력)가 아니라 고치지 않았다.
+- `kubectl exec`·compose를 거친 실제 운영 경로의 실행은 하지 않았다. 이미지 안 실행으로 대신했다. `m4-image-flow.sh`는 돌리지 않았다(사용자가 직접 돌린다).
+- 인증 실패(`28P01`)나 SSL 오류처럼 이 시험이 직접 다루지 않은 연결 단계 오류는 시험하지 않았다. 코드상 모두 `reason()`의 같은 경로(코드, 없으면 이름만)를 지난다.
+- Sites 빌드는 `SOURCEMAP_BROKEN` 경고 한 줄(플러그인 `rsc:virtual:vite-rsc/assets-manifest`)을 출력한다. 기준 빌드와 비교하지는 않았다.
+- 푸시하지 않아 CI는 돌지 않았다.
+
+#### 남은 위험 (Residual risk)
+
+- 연결하기 전의 오류는 코드만 보여 주므로 운영자가 얻는 정보가 예전보다 적다. 예를 들어 `password authentication failed for user "…"`는 `28P01`로만 나온다. 비밀번호 조각이 새지 않게 하려는 의도한 절충이며, 문구가 필요하면 같은 주소로 `psql`을 연결해 본다.
+- 연결한 뒤의 오류 문구는 그대로 둔다. 드라이버의 연결 오류 문구(`write CONNECTION_CLOSED <호스트>:<포트>`, `node_modules/postgres/src/errors.js`를 읽어 확인)는 호스트와 포트를 담지만 비밀번호나 사용자·DB 이름은 담지 않는다. 시험으로 모든 경우를 확인하지는 않았다.
+- DB 없이 도는 시험은 출력 한 줄 전체를 견준다. Node가 시작 경고를 한 줄이라도 더 찍는 버전에서는 깨진다. CI와 Dockerfile은 Node 24이고 이 환경(v24.22.2)에서 경고가 없는 것을 확인했다. 이름 해석이 연결 제한 시간(10초)을 넘기는 환경을 위해 해당 모양의 허용 코드에 `CONNECT_TIMEOUT`을 더했다.
+- `uncaughtException` 핸들러는 연결한 뒤에 처리되지 않은 오류가 나도 한 줄 안내 뒤 종료 코드 1로 끝낸다. 예전에는 Node가 스택을 그대로 출력했다. 이 동작 변화는 의도한 것이다.
+- 위 F9(`@`와 `,`가 든 주소가 끝나지 않음)는 남아 있다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
