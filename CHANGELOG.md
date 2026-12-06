@@ -35,5 +35,6 @@
 
 ### Security
 
+- 서버 스크립트 `scripts/migrate-postgres.mjs`와 `scripts/create-user.mjs`가 `DATABASE_URL`이 잘못되었거나 연결에 실패할 때 비밀번호를 출력하지 않는다. 지금까지는 해석하지 못한 주소가 오류 객체의 `input` 속성으로 통째로 stderr에 찍혔고, 인코딩하지 않은 특수 문자가 든 비밀번호는 호스트 이름이나 DB 이름으로 잘려 오류 문구에 섞일 수 있었다. 이제 연결하기 전의 실패는 오류 코드만, 연결한 뒤의 마이그레이션 실패는 원인 문구와 SQLSTATE를 남기며, 어느 경우에도 0이 아닌 코드로 끝난다.
 - `.dockerignore`를 넓혔다. MoAI·Claude Code 도구 파일, 저장소 관리 파일, 루트 문서와 배포·예제 폴더, 생성물과 테스트 산출물, 그리고 어느 깊이에 있든 로컬 비밀 파일(`.env*`, `.dev.vars*`, `*.pem`)이 Docker 빌드 컨텍스트에 들어가지 않는다.
 - CI 워크플로는 저장소 읽기 권한(`contents: read`)만 쓰고 비밀값을 쓰지 않는다.

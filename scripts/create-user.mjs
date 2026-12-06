@@ -56,6 +56,10 @@ if (!process.env.DATABASE_URL) fail("DATABASE_URL이 필요해요.");
 const password = await readPassword();
 if (password.length < minimumLength || password.length > 200) fail(`비밀번호는 ${minimumLength}자 이상 200자 이하로 정해 주세요.`);
 
+// 접속·저장 오류의 객체와 문구에는 DATABASE_URL(비밀번호 포함)이나 그 조각이 담길 수 있어 오류 코드만 보여 준다.
+// postgres()의 동기 오류, 최상위 await의 거절, 드라이버가 await 밖에서 던지는 오류를 모두 여기서 받는다.
+process.on("uncaughtException", (error) => fail(`계정을 저장하지 못했어요. DATABASE_URL(비밀번호의 특수 문자는 퍼센트 인코딩)과 DB 상태를 확인해 주세요. (오류 코드: ${error?.code ?? error?.name})`));
+
 const sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10 });
 try {
   const passwordHash = await hashPassword(password);
