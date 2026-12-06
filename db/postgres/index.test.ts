@@ -39,6 +39,8 @@ const rejected = [
   { name: "숫자로 시작하는 비밀번호가 ?와 =에서 잘림(조각이 옵션 값이 됨)", url: `postgresql://notebook:12345?a=${secret}@127.0.0.1:1/notebook` },
   { name: "숫자로 시작하는 비밀번호가 #에서 잘림(조각이 버려짐)", url: `postgresql://notebook:12345#${secret}@127.0.0.1:1/notebook` },
   { name: "@ 뒤에서 ?로 잘린 비밀번호(조각이 호스트와 옵션 이름이 됨)", url: `postgresql://notebook:a@${secret}.invalid?x@127.0.0.1:1/notebook` },
+  { name: "@ 뒤에 쉼표가 든 비밀번호(조각이 여러 호스트 목록의 첫 호스트가 됨)", url: `postgresql://notebook:a@${secret},x@127.0.0.1:1/notebook` },
+  { name: "@ 뒤에 쉼표와 /가 든 비밀번호(조각이 호스트 목록과 DB 이름이 됨)", url: `postgresql://notebook:a@${secret},x/rest@127.0.0.1:1/notebook` },
   { name: "둘째 호스트의 포트가 잘못된 목록", url: `postgresql://notebook:${secret}@127.0.0.1:1,127.0.0.1:abc/notebook` },
   { name: "둘째 호스트의 포트가 범위를 벗어난 목록", url: `postgresql://notebook:${secret}@127.0.0.1:1,127.0.0.1:70000/notebook` },
 ];
