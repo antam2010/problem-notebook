@@ -705,7 +705,7 @@ in-image usage exit=1
 - 같은 종류의 결함을 로컬 브랜치 `fix/database-url-redaction`(PR #8)이 `scripts/create-user.mjs`, `scripts/migrate-postgres.mjs`, `db/postgres/index.ts`에서 고쳤다. 그 브랜치는 합치거나 불러오지 않았고 방식만 따랐다. PR #8이 바꾸는 파일(`git diff --name-only main...fix/database-url-redaction`: `CHANGELOG.md`, `db/` 아래 5개, `scripts/create-user.mjs`, `scripts/migrate-postgres.mjs`, `test/connection.ts`, `test/run-script.ts`)과 이번 변경은 경로가 겹치지 않는다. 시험 도우미는 PR #8의 `test/run-script.ts`와 부딪히지 않게 새 시험 파일 안에 두었다. PR #8이 합쳐진 뒤 하나로 모으는 일은 후속 후보다.
 - 시작 확인: `git fetch origin main`, `git merge-base --is-ancestor HEAD worktree-assistant-models` → 종료 0, `git merge --ff-only worktree-assistant-models` → HEAD `0f5cb69`. `npm ci` 종료 0. `.env`는 읽지 않았다.
 - 바꾸지 않은 것: `sync_commit_sha`, §E.3, §E.4, spec.md·plan.md·acceptance.md, README.md, CHANGELOG.md. README(176행)와 CHANGELOG(26행)의 "`DATABASE_URL`을 출력하지 않는다"는 문장은 이 수정 뒤에도 맞다.
-- 수정 커밋: (SHA는 바로 뒤 기록 커밋에서 채운다). 증거는 `.moai/state/verify/SPEC-ASSIST-003/`(git 제외)의 `fix5-` 파일이다.
+- 수정 커밋: `249dce1`(커밋은 자기 SHA를 알 수 없어 바로 뒤 기록 커밋에서 채웠다). 증거는 `.moai/state/verify/SPEC-ASSIST-003/`(git 제외)의 `fix5-` 파일이다.
 
 #### 재현 (고치기 전, HEAD `0f5cb69`)
 
