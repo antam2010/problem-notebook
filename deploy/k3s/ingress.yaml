@@ -1,0 +1,19 @@
+# 운영 Ingress(AS-1)를 그대로 옮겨 적었다. 라벨·주석·TLS가 없는 것도 운영과 같다.
+# 여기에 무엇을 더하면 첫 동기화에서 운영 Ingress가 바뀌므로, 입양(첫 감독 동기화) 뒤에 따로 바꾼다.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: problem-notebook
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: notebook.daeho.shop
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: problem-notebook
+                port:
+                  name: http

@@ -1,0 +1,17 @@
+# Argo CD가 렌더하는 원하는 상태(design.md §3.1). 로컬 파일만 묶고, 원격 base·generator·patch·commonLabels는 쓰지 않는다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: problem-notebook
+resources:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - smoke-job.yaml
+# 첫 갱신 전에는 운영 이미지(태그 f3caf2b와 그 digest)이고, 첫 갱신 커밋이 sha-<40자리>와 새 digest로 바꾼다.
+# @MX:NOTE: [AUTO] 이미지 항목 계약(design.md §3.2): 항목은 하나이고 name·newName은 고정이며, 바뀌는 줄은 같은 이미지를 가리키는 newTag·digest 둘뿐이다. 쓰는 쪽은 CD 갱신 잡(deploy/ci/bump-image.sh)과 사람(revert·고정 실행), 읽는 쪽은 kustomize 렌더·갱신 스크립트의 순서 보호·check-manifests.sh·Argo CD다.
+# @MX:SPEC: SPEC-DEPLOY-001
+images:
+  - name: example.invalid/problem-notebook
+    newName: ghcr.io/antam2010/problem-notebook
+    newTag: f3caf2b
+    digest: sha256:4aa023eef0955fc2fa8e99879e8348c49accab2a2f0b420ab3fc6c70141ae914
