@@ -1,0 +1,36 @@
+# Argo CD AppProject problem-notebook(design.md §3.3, §6.3)
+#
+# 이 앱이 할 수 있는 일의 경계다. 출처는 이 저장소 하나, 대상은 같은 클러스터의 problem-notebook 네임스페이스 하나이고,
+# 클러스터 범위 리소스는 받지 않으며, 네임스페이스 리소스는 deploy/k3s에 있는 네 종류만 받는다.
+# 관리자가 kubectl로 적용하고 Argo CD가 관리하지 않는다(Application이 이 객체를 관리하면 경계가 넓어진다).
+# deploy/ci/check-manifests.sh의 appproject-cluster·appproject-scope 규칙이 이 파일을 검사한다.
+#
+# @MX:WARN: [AUTO] 출처·대상·허용 종류를 넓히지 않는다. 클러스터 범위 허용 목록은 비워 두고 */* 거부 목록은 지우지 않는다. ReplicaSet·Pod는 일부러 넣지 않았다(U12)
+# @MX:REASON: application-controller가 클러스터 전체 권한을 가져 이 객체가 경계다(REQ-DEPLOY-017, DR-11)
+# @MX:SPEC: SPEC-DEPLOY-001
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: problem-notebook
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/antam2010/problem-notebook.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: problem-notebook
+  # 빈 허용 목록만으로도 클러스터 범위 리소스를 받지 않지만, 그 해석 하나에 기대지 않으려고 거부 목록에서 모두 막는다.
+  clusterResourceWhitelist: []
+  clusterResourceBlacklist:
+    - group: '*'
+      kind: '*'
+  # 화면 트리에서 ReplicaSet·Pod 같은 자식 리소스가 빠지는 것은 받아들인다(U12).
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ''
+      kind: Service
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: batch
+      kind: Job

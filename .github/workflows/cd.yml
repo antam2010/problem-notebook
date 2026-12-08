@@ -1,0 +1,208 @@
+# CD 워크플로
+#
+# main에 들어온 코드 커밋으로 CI가 성공하면 그 커밋의 이미지를 GHCR에 마련하고(없으면 빌드해 올리고, 있으면 다시 쓴다)
+# 그 태그와 digest를 deploy/k3s/kustomization.yaml의 이미지 항목에 기록해 main에 push한다. 배포는 Argo CD가 그 기록을 끌어와 한다.
+# 트리거:
+#   - 자동: CI 워크플로(name: CI)의 실행이 끝났을 때(workflow_run). decide 잡이 이 저장소 main push의 성공한 실행만 받는다
+#   - 수동: workflow_dispatch(입력 commit, main에서만). 되돌리기, 같은 커밋 재배포, 건너뛴 커밋 따라잡기에 쓴다
+# 잡 순서: decide(대상 커밋과 모드 판정) → publish(존재 확인 → 빌드 → 로그인·푸시) → bump(이미지 항목 갱신과 push)
+# 대상 커밋은 decide가 정한 커밋 하나다. 게시 태그(sha-<40자리>), 이미지 라벨, 갱신 기록이 모두 이 값을 쓴다.
+# 권한은 잡마다 따로 준다. 최상위는 비워 두고, 쓰기 권한은 publish(packages)와 bump(contents)에만 있다.
+# 액션은 actions/checkout만 쓰고, 나머지는 러너에 깔린 도구(bash, git, curl, docker)로 한다.
+#
+# 기준 문서: .moai/specs/SPEC-DEPLOY-001/ (design.md §3.7·§3.8·§3.9·§4·§6, REQ-DEPLOY-001~007·013·015·016)
+# 액션 참조: https://github.com/actions/checkout
+
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 배포할 코드 커밋(main에서 도달할 수 있는 40자리 SHA)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  decide:
+    name: Decide
+    # @MX:WARN: [AUTO] 자동 실행 네 조건은 github.event_name == 'workflow_run'과, 수동 실행의 main 조건은 github.event_name == 'workflow_dispatch'와 묶는다. 조건을 하나라도 빼거나 이벤트 종류와의 묶음을 풀면 pull request, 다른 브랜치, 실패한 CI의 실행이 쓰기 토큰 잡을 부른다(workflow_run 실행의 github.ref는 늘 기본 브랜치다)
+    # @MX:REASON: REQ-DEPLOY-002. 게시·갱신은 이 저장소 main에 들어온 커밋의 성공한 CI 뒤에만 돌아야 한다
+    # @MX:SPEC: SPEC-DEPLOY-001
+    if: >-
+      (github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.classify.outputs.commit }}
+      mode: ${{ steps.classify.outputs.mode }}
+      skip: ${{ steps.classify.outputs.skip }}
+    steps:
+      # 판정에 전체 이력이 필요하다(첫 부모와의 변경 집합, origin/main 도달). 스크립트는 main의 것을 쓴다.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # 대상 커밋은 자동이면 CI가 돈 커밋, 수동이면 입력 commit이다. 값은 env로만 넘기고 스크립트 본문에 펼치지 않는다.
+      - name: Classify
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          case "$EVENT_NAME" in
+            workflow_run) export MODE=auto TARGET_COMMIT="$RUN_HEAD_SHA" ;;
+            workflow_dispatch) export MODE=pin TARGET_COMMIT="$INPUT_COMMIT" ;;
+            *) echo "decide: error 받지 않는 이벤트 $EVENT_NAME" >&2; exit 1 ;;
+          esac
+          bash deploy/ci/bump-image.sh classify
+
+  publish:
+    name: Publish
+    needs: [decide]
+    # @MX:NOTE: [AUTO] D11 루프 방지. 이미지 항목만 바뀐 커밋(갱신 커밋, revert 되돌리기)은 decide가 skip=true로 내고 게시·갱신을 건너뛴다. 이 조건을 빼면 revert 되돌리기가 다시 덮인다
+    # @MX:SPEC: SPEC-DEPLOY-001
+    if: needs.decide.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # @MX:WARN: [AUTO] 같은 커밋 게시를 겹치지 않게 하고 취소하지 않는다. packages: write는 이 잡에만 둔다. checkout은 persist-credentials: false이고, YAML에 적는 토큰은 존재 확인과 로그인·푸시 단계의 단계 수준 env로만 넘긴다. 단계 순서는 checkout 둘 → 존재 확인 → 빌드 → 재사용 줄 → 로그인·푸시다
+    # @MX:REASON: 태그 덮어쓰기 방지와 빌드 중 자격 증명 없음(REQ-DEPLOY-003·015)
+    # @MX:SPEC: SPEC-DEPLOY-001
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: problem-notebook-publish-${{ needs.decide.outputs.commit }}
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      # 스크립트용: ref 없이 main을 받는다. 이 SPEC 병합 전 커밋의 트리에는 image-exists.sh가 없어서다(design.md §3.7).
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          path: main-tree
+          persist-credentials: false
+
+      # 빌드 소스용: 대상 커밋의 트리다. 이 폴더만 빌드 컨텍스트이고, 스크립트용 폴더와는 작업 폴더 아래에 나란히 놓인다.
+      - name: Checkout target
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.commit }}
+          path: target-tree
+          persist-credentials: false
+
+      # 빌드 전 존재 확인. 200은 있음, 404는 없음이고 그 밖은 여기서 실패한다(빌드도 재사용도 하지 않는다).
+      - name: Check image
+        id: exists
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          IMAGE: antam2010/problem-notebook
+          TAG: sha-${{ needs.decide.outputs.commit }}
+        run: bash main-tree/deploy/ci/image-exists.sh
+
+      # 태그가 없을 때만 빌드한다. 이 단계에는 자격 증명이 없다.
+      - name: Build image
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          IMAGE: antam2010/problem-notebook
+          TAG: sha-${{ needs.decide.outputs.commit }}
+          REVISION: ${{ needs.decide.outputs.commit }}
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/antam2010/problem-notebook \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --tag "ghcr.io/$IMAGE:$TAG" \
+            target-tree
+
+      - name: Reuse image
+        if: steps.exists.outputs.exists == 'true'
+        env:
+          IMAGE: antam2010/problem-notebook
+          TAG: sha-${{ needs.decide.outputs.commit }}
+        run: |
+          echo "publish: 이미 있음, 재사용 ghcr.io/$IMAGE:$TAG"
+
+      # 빌드가 끝난 뒤에만 로그인한다. 설정은 RUNNER_TEMP 아래 임시 DOCKER_CONFIG에 두고 단계 끝에 지운다.
+      # 태그가 없을 때만 푸시하고, 두 경우 모두 digest와 라벨을 읽어 남긴다.
+      - name: Push image
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          EXISTS: ${{ steps.exists.outputs.exists }}
+          IMAGE: antam2010/problem-notebook
+          TAG: sha-${{ needs.decide.outputs.commit }}
+        run: |
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          ref="ghcr.io/$IMAGE:$TAG"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          case "$EXISTS" in
+            false) docker push "$ref" ;;
+            true) ;;
+            *) echo "publish: error 존재 확인 결과가 없다" >&2; exit 1 ;;
+          esac
+          inspect=$(docker buildx imagetools inspect "$ref")
+          echo "$inspect"
+          labels=$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}')
+          echo "$labels" | sed -n '/org\.opencontainers\.image\./p'
+          digest=$(echo "$inspect" | sed -n 's/^Digest:[[:space:]]*//p')
+          if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "publish: error digest를 읽지 못했다" >&2
+            exit 1
+          fi
+          echo "publish: image=$ref digest=$digest"
+          printf 'tag=%s\ndigest=%s\n' "$TAG" "$digest" >> "$GITHUB_OUTPUT"
+
+  bump:
+    name: Bump
+    needs: [decide, publish]
+    if: needs.decide.outputs.mode == 'pin' || vars.CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # @MX:WARN: [AUTO] contents: write는 이 잡에만 둔다. 이 잡에 빌드·npm·다른 액션을 더하지 않는다
+    # @MX:REASON: 쓰기 토큰이 닿는 코드를 줄인다(REQ-DEPLOY-015)
+    # @MX:SPEC: SPEC-DEPLOY-001
+    permissions:
+      contents: write
+    # @MX:WARN: [AUTO] 진행 중인 갱신을 취소하지 않고(cancel-in-progress: false), 대기 중인 갱신을 밀어내지 않는다(queue: max)
+    # @MX:REASON: 반쯤 된 push와 경합을 막고, 늦게 대기한 옛 실행이 새 갱신을 지우지 않게 한다(REQ-DEPLOY-006, DR-12)
+    # @MX:SPEC: SPEC-DEPLOY-001
+    concurrency:
+      group: problem-notebook-image-bump
+      cancel-in-progress: false
+      queue: max
+    steps:
+      # 순서 보호와 옛 7자리 풀기에 전체 이력이 필요하다. push는 이 checkout이 남긴 GITHUB_TOKEN 자격 증명으로 하고,
+      # 그 push는 CI나 CD 실행을 새로 만들지 않는다(REQ-DEPLOY-007).
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Bump image entry
+        env:
+          MODE: ${{ needs.decide.outputs.mode }}
+          TARGET_COMMIT: ${{ needs.decide.outputs.commit }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: bash deploy/ci/bump-image.sh apply
