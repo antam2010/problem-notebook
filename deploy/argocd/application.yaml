@@ -24,3 +24,13 @@ spec:
   #   그래서 비상시에는 먼저 자동 동기화를 끈다(K2: automated와 retry를 지워 처음 상태로). 클러스터 객체와 이 파일을 같이 맞춘다(design.md §5.3).
   #   이 객체는 관리자가 kubectl로 적용하고 Argo CD가 관리하지 않는다. 이 파일을 고쳐 병합해도 클러스터에는 저절로 들어가지 않는다.
   # @MX:SPEC: SPEC-DEPLOY-001
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    retry:
+      limit: 3
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

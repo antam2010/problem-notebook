@@ -183,8 +183,21 @@ accept() ( # $1 = 상대 경로, $2 = 기대한 차이("-<지운 줄> +<더한 �
   expect_ok "$WORK"
 )
 
-# application.yaml에 M4 4-5의 켠 뒤 상태(design.md §3.4, AC-DEPLOY-013 ㉯)만 더한다
+# 사례의 application.yaml에서 syncPolicy 블록을 지워 처음 상태(design.md §3.4)로 만든다.
+# 실제 파일은 두 상태 가운데 어느 쪽이든 될 수 있어(M4 4-5에서 켜고 K2로 끈다) 사례는 늘 여기서 출발한다
+disable_sync() {
+  local app="$WORK/deploy/argocd/application.yaml" sp
+  sed -i '/^  syncPolicy:$/,/^ \{0,2\}[^ ]/{/^  syncPolicy:$/d;/^    /d;}' "$app" || return 1
+  sp=$(yq '.spec.syncPolicy' "$app") || return 1
+  if [[ $sp != null ]]; then
+    echo "syncPolicy를 지우지 못했다: $sp"
+    return 1
+  fi
+}
+
+# 처음 상태에 M4 4-5의 켠 뒤 상태(design.md §3.4, AC-DEPLOY-013 ㉯)만 더한다
 enable_sync() {
+  disable_sync || return 1
   append deploy/argocd/application.yaml "-0 +10" << 'EOF'
   syncPolicy:
     automated:
@@ -227,15 +240,11 @@ case_decide_reordered() (
   expect_ok "$WORK"
 )
 
-# application.yaml 처음 상태(실제 파일, AC-DEPLOY-013 ㉮)
+# application.yaml 처음 상태(AC-DEPLOY-013 ㉮). 실제 파일 그대로의 검사는 case_repo가 한다
 case_app_initial() (
   trap cleanup EXIT
   new_case || return 1
-  sp=$(yq '.spec.syncPolicy' "$WORK/deploy/argocd/application.yaml") || return 1
-  if [[ $sp != null ]]; then
-    echo "실제 application.yaml에 syncPolicy가 있다"
-    return 1
-  fi
+  disable_sync || return 1
   expect_ok "$WORK"
 )
 
