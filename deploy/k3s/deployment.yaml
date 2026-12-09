@@ -6,7 +6,7 @@ metadata:
     app.kubernetes.io/name: problem-notebook
   annotations:
     # M4 4-7 연습 표지(AC-DEPLOY-013). Pod 템플릿 밖이라 Pod를 다시 띄우지 않는다.
-    problem-notebook.drill/marker: x
+    problem-notebook.drill/marker: y
 spec:
   replicas: 1
   progressDeadlineSeconds: 300
