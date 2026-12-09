@@ -882,7 +882,7 @@ M3의 열네 번 시험을 대신하지 않는다. 만든 코드가 뜻대로 �
 ## §E.4 Sync-phase Audit-Ready Signal
 
 - sync_complete_at: 2026-12-09
-- sync_commit_sha: pending-backfill-sync
+- sync_commit_sha: 073541bf66f9de65f739615e2bc082dca328f981 (merge 커밋으로 병합할 때만 이 SHA가 유지된다. squash 병합이면 바뀐다)
 - sync_status: audit-pass
 - changelog_entry_position: `CHANGELOG.md` `[Unreleased]`의 Added·Changed·Removed·Security(Removed 절은 새로 만듦)
 - b12_self_test_a: 쓰기 전 `grep -c 'SPEC-DEPLOY-001' CHANGELOG.md` → `0`
