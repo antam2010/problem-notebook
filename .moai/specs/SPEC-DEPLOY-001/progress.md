@@ -788,7 +788,7 @@ M3의 열네 번 시험을 대신하지 않는다. 만든 코드가 뜻대로 �
 - 관찰(A10, 4-3에서 판정): `.status.resources`는 Service·Deployment·Ingress 셋이고 모두 `OutOfSync`, 확인 Job은 목록에 없다. health `Healthy`, operation 없음.
 - 적용 뒤 워크로드: rollout 9, ready 1, `f3caf2b`, Pod uid 같음, 재시작 0.
 - 증거: `.moai/state/verify/3a241151/m4-4-2/`(`pre.txt`, `post.txt`, 추적 안 함).
-- US-3 화면 열기에서 드러난 문서 오류(sync에서 고침): plan.md의 화면 접속 안내가 실제와 달랐다. 실제 접속 방식은 공개 저장소에 적지 않는다.
+- US-3 화면 열기에서 드러난 문서 오류(sync에서 고침): plan.md의 "HTTPS NodePort를 로컬 포트 전달로" 안내는 맞지 않았다. HTTPS NodePort는 연결이 끊기고 HTTP NodePort가 200을 돌려준다. 터널 목적지도 접속 지점의 `localhost`가 아니라 클러스터 노드 주소여야 한다. 처음 안내(`localhost`의 HTTPS 포트)로는 `Connection refused`가 났다.
 - US-3(2026-12-09): 사용자가 Argo CD 화면의 Settings → Repositories에 `https://github.com/antam2010/problem-notebook.git` 항목이 **없다**고 확인했다. 비밀번호는 사용자만 다뤘다. AC-DEPLOY-018의 4-2 몫이 모두 찼다(전후 비교는 4-8, `Synced` 조건은 4-4). **4-2 완료.**
 
 ### M4 4-3 동기화 전 확인 (AS-5, 오케스트레이터 기록, 2026-12-09, 세션 3a241151)
@@ -824,14 +824,93 @@ M3의 열네 번 시험을 대신하지 않는다. 만든 코드가 뜻대로 �
 - 발견: `check-manifests.sh`는 통과했으나 `check-manifests-test.sh`가 68건 중 3건 실패했다. 시험이 실제 `application.yaml`을 처음 상태로 가정했다(`case_app_initial`의 단언, `enable_sync`의 끝에 덧붙이기). 4-5의 `deploy-check`(AC-DEPLOY-013 2단계)와 K2 뒤의 상태가 모두 통과해야 하므로, 사례마다 복사본의 `syncPolicy`를 지운 뒤 상태를 만들게 시험만 고쳤다. 검사 규칙은 바꾸지 않았다.
 - 고친 뒤(이 PC): `shellcheck` 종료 0, `check-manifests: ok`, `check-manifests-test` 켠 상태 68/0·끈 상태 68/0, `image-exists-test` 16/0, `bump-image-test` 45/0, `smoke-check-test` 15/0. GitHub의 `deploy-check`는 PR에서 확인한다.
 - sync에서 볼 것: AC-DEPLOY-013 1단계 ㉮의 "실제 `application.yaml`" 문구는 4-5 뒤에는 "실제 파일에서 `syncPolicy`를 지운 것"이 맞다(manager-spec 몫).
+- 사용자 승인(2026-12-09) 뒤 push하고 PR #11을 열었다(head `85242fe3f7a4e1bfdb7199251ad249ddc830ffec`). CI 실행 48207548837에서 `Verify`·`Docker build`·`Deploy check` 모두 `success`. `retry.limit`은 3 (AC-DEPLOY-013 2단계 앞부분 PASS).
+- AC-DEPLOY-002(2단계) **PASS**: PR 전후 CD 실행 목록이 같다(1건), GHCR 태그에 PR head의 `sha-` 태그 0건, `main`에 그 head를 적은 갱신 커밋 0건. 증거 `.moai/state/verify/57898f90/m4-4-5/`(추적 안 함).
+- 사용자 승인 뒤 PR #11을 병합 커밋 방식으로 합쳤다. M2=`c32dd3f7a4e0497f46b38c51a0177b6c849e783a`. CI 실행 48208637675 성공, CD 실행 48209461292에서 `Decide`·`Publish`·`Bump` 성공. B2=`5fae766f5ec23b74387d3a04644b1e2934a69d42`(작성자 `github-actions[bot]`, 부모 M2, `newTag`·`digest` 두 줄), I2=`sha256:303a6ecbff00e52b78d5989af153bb846f1315faf0203b9960f2d959960becac`. B2의 워크플로 실행 없음.
+- 적용 전(11:02 +09:00): 서버 이미지는 I1 그대로, revision 10, `syncPolicy` 없음. `kubectl diff`의 Application 변화는 `generation`과 `syncPolicy` 블록뿐이다.
+- AS-8(사용자 승인): 11:03:18 +09:00에 `origin/main`의 `application.yaml`을 `kubectl apply`했다(`configured`). 관찰과 연습의 스크립트·출력은 `.moai/state/verify/57898f90/m4-4-5/`(`observe.sh`, `observe.out`).
+- AC-DEPLOY-012 **PASS**: `syncPolicy`가 selfHeal 참·prune 거짓·retry 3. 사람이 시작하지 않은 operation(`initiatedBy.automated=true`)이 11:06:55에 B2로 시작해 11:07:25 `Succeeded`, `Synced Healthy`. 확인 Job `succeeded=1`(세 확인 ok), Pod `imageID`가 I2, rollout revision 10 → 11, PC의 `curl` `ok 200`.
+- AS-9 selfHeal 연습 **PASS**: 11:07:26에 Service 라벨 `app.kubernetes.io/name`을 `drill`로 바꿨고 11:07:31에 `problem-notebook`으로 돌아와 있었다. 손 복구 없음. selector와 Pod uid 같음.
+- AC-DEPLOY-020: 두 Secret의 uid·resourceVersion이 4-3 기록과 같고 추적 표지 없음.
+- **4-5 완료.** 자동 동기화가 켜져 있어 이제 `main` 병합이 곧 운영 배포다.
+
+### M4 4-6 되돌리기 연습 (오케스트레이터 기록, 2026-12-09, 세션 57898f90)
+
+- K1 끄기(사용자 승인): `CD_ENABLED=false`(`2026-12-09T02:23:28Z`), 끝나지 않은 CD 실행 0. `git revert B2`만 담은 PR #12(head `49454fcb3b0a769154fbc382cff89c3983a32b3a`, CI 3개 성공). 병합 직전에도 `false`·0.
+- 사용자 승인 뒤 병합. R=`4595b1cb0cfbbb467e6cd3a7a58e107e47edc404`(`02:33:15Z`).
+- AC-DEPLOY-024 R1 **PASS**: Argo CD의 자동 operation이 11:35:09 +09:00에 R로 시작해 11:35:39 `Succeeded`, `Synced Healthy`. Pod `imageID`가 I1, 확인 Job 성공, rollout 11 → 12, PC의 `curl` `ok 200`. R의 CI(48214023654) 성공, CD(48214970297)는 `Decide` 성공(`skip=true 건너뜀: 이미지 항목만 바뀐 커밋이다`), `Publish`·`Bump` `skipped`.
+- 관찰: Argo CD는 `main`의 CI를 기다리지 않는다. R은 CI가 끝나기 전에 운영에 반영됐다.
+- 증거 `.moai/state/verify/57898f90/m4-4-6/`(추적 안 함).
+- R2(사용자 승인): 시작 전 `CD_ENABLED=false`, 끝나지 않은 CD 실행 0. `gh workflow run cd.yml --ref main -f commit=<M2>` → 실행 48215163821, 세 잡 성공. `Decide`는 `mode=pin skip=false`.
+- AC-DEPLOY-003(2단계 수동 실행 부분) **PASS**: `http=200 exists=true`, `Build image` `skipped`, "이미 있음, 재사용" 줄, digest가 I2로 M2 자동 실행 때와 같다. `Push image` 단계는 실행됐지만 `EXISTS=true` 갈래라 `docker push`를 하지 않고 digest와 라벨만 읽었다(`cd.yml`과 로그로 확인).
+- AC-DEPLOY-024 R2 **PASS**: 고정 커밋 B3=`355110c46299316765853e68a008812c78e2f75e`(`github-actions[bot]`, 부모 R, 이미지 항목 두 줄, `모드: pin`), B3의 워크플로 실행 0. Argo CD 자동 operation이 11:43:27 +09:00에 `Succeeded`, Pod `imageID`가 I2, rollout 12 → 13, 확인 Job 성공, PC의 `curl` `ok 200`.
+- **4-6 완료.** `CD_ENABLED`는 4-7이 끝나거나 멈출 때까지 `false`다.
+
+### M4 4-7 스위치·실패 연습 (오케스트레이터 기록, 2026-12-09, 세션 57898f90)
+
+- X(사용자 승인): 확인 Job의 공개 확인 경로를 없는 경로(`/api/healthz-drill-missing`, PC에서 `401`)로, Deployment의 `metadata.annotations`에 `problem-notebook.drill/marker: x`를 더했다. PR #13(head `bc3c71f971b6ae264b59507bc140e5fed6a0edd0`, CI 3개 성공, PC 시험 68/0). 병합 X=`263cab6b0c0dc741172bd49b1a0ee0766f0ac6c7`(`04:29:43Z`). 병합 전 Pod uid `0c3af29d-…`, rollout 13, ready 1.
+- AC-DEPLOY-013 2단계 **PASS**(A13 확인): 사람이 시작하지 않은 operation(`auto=true`)이 X의 리비전으로 13:30:39 +09:00에 시작했고 `retryCount` 1(13:31:10)·2(13:32:31)·3(13:34:32) 뒤 13:38:57에 `Failed`, 메시지 `retried 3 times`. 5분 더 둔 13:44:05에도 같은 operation(`startedAt` 같음)이고 새 operation은 없다.
+- AC-DEPLOY-023 2단계 **PASS**: 확인 Job `failed=1`, 로그 `smoke: ok cluster-health` 뒤 `smoke: FAIL public-health: http=401 attempts=6`. Application은 `Synced Healthy`.
+- 워크로드 그대로: Pod uid 같음, rollout 13, ready 1, 재시작 0, PC의 `curl` `ok 200`.
+- AC-DEPLOY-014 2단계 앞부분 **PASS**: X의 CD 실행 48229707196에서 `Publish` 성공, `Bump` `skipped`, `main`은 X 그대로(갱신 커밋 없음).
+- 증거 `.moai/state/verify/57898f90/m4-4-6/`(`watch-fail.sh`, `x-server.out`).
+- Y(사용자 승인): 확인 경로를 되돌리고 표지 값을 `y`로. PR #14(head `b0b524cc8bec13053c944a2940479da5f817d429`, CI 3개 성공). 병합 Y=`fad7bbd532e22eb4222faac6c1cd2b7fc5549120`(`04:52:37Z`).
+- AC-DEPLOY-013 2단계 마무리 **PASS**: 사람이 시작하지 않은 operation이 Y의 리비전으로 13:55:16 +09:00에 시작해 13:55:26 `Succeeded`, `Synced Healthy`. 확인 Job 세 확인 ok. X·Y 내내 Pod uid `0c3af29d-…`(재시작 0)와 rollout 13, ready 1 그대로. 표지 `y`, PC의 `curl` `ok 200`.
+- AC-DEPLOY-014 2단계 **PASS**: Y의 CD 실행 48232528727에서 `Publish` 성공, `Bump` `skipped`. `main`은 Y 그대로(갱신 커밋 없음), 이미지 항목은 B3(I2) 그대로. 끝나지 않은 CD 실행 0.
+- 연습 표지(`y`)는 일부러 남긴다(plan.md 4-7). 다음에 `deploy/k3s/deployment.yaml`을 고치는 PR에서 함께 지운다.
+- K1 되돌림(사용자 승인): 연습이 끝난 뒤 `CD_ENABLED=true`(`2026-12-09T07:02:17Z`, 다시 읽어 확인). Y의 CD 실행이 끝난 것을 확인한 뒤에 켰다. AC-DEPLOY-014 2단계의 마지막 조건(연습 뒤 `true`) 충족. **4-7 완료.**
+
+### M4 4-8 로그와 증거 점검 (오케스트레이터 기록, 2026-12-09, 세션 57898f90)
+
+- 증거 `.moai/state/verify/57898f90/m4-4-8/`(`cd-runs.txt`, `run-<id>.log` 6개, `scan/`, `secrets-after.txt`, `patterns.txt`). 모두 추적 안 함.
+- AC-DEPLOY-021 2단계 **PASS**: 운영 전환 동안의 CD 실행 6개(48031588947, 48209461292, 48214970297, 48215163821, 48229707196, 48232528727)의 로그를 받아 `eyJ`·`postgres://`·`postgresql://`·`DATABASE_URL=`·`LITELLM_API_KEY`·`BEGIN `·토큰 접두어 검색 결과 0건. `argocd-initial-admin-secret` 검색 0건.
+- 증거 폴더(`3a241151`·`57898f90`, 확인 Job 로그를 담은 출력 포함) 검색: 1건. `3a241151/m4-4-3/adopt-diff-B.txt`의 Deployment last-applied 안에 있는 환경 변수 *이름* `LITELLM_API_KEY`와 `secretKeyRef` 참조다. 값은 없다(앞뒤 30자로 확인). 비밀값 누출이 아니다.
+- AC-DEPLOY-018 2단계 **PASS**: `repository` Secret 이름은 `repo-server-mini2` 하나로 4-2 전과 같고 `repo-creds`는 0줄. Application `Synced Healthy`, 조건 없음, 리비전 Y. 저장소 화면 확인은 4-2의 US-3.
+- AC-DEPLOY-020 마무리: `ghcr-pull`·`problem-notebook` Secret의 uid·resourceVersion이 4-3 기록과 같고 추적 표지 없음.
+- AC-DEPLOY-007 2단계 보충: 갱신 커밋 B·B2·B3에 대한 워크플로 실행 없음.
+- 미확인: 지난 CD 실행의 확인 Job 로그 가운데 서버에 남지 않은 것은 출력 파일(`4-4`·`4-5`·`4-6`·X·Y)에만 있어 그 범위에서 검색했다. 로그인한 뒤의 화면과 기능은 확인하지 않았다(사용자 확인 대상).
+- **4-8 완료. M4 완료.**
 
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<run 단계 대기>_
+- run_complete_at: 2026-12-09T16:03:35+09:00
+- run_status: audit-ready
+- 근거: 2단계 게이트(acceptance.md §5.2). 2단계 몫이 있는 인수 기준(001·002·003·004·007·010·011·012·013·014·015·016·018·019·020·021·022·023·024)의 관찰이 §E.2에 있고, 운영 연습 네 가지(자동 동기화 꺼진 상태 4-3, selfHeal 4-5, 되돌리기 4-6, 스위치·실패 4-7)의 기록이 있다. 1단계는 M1~M3의 기록이다.
+- 남은 것(run 단계 밖): AC-DEPLOY-025(문서 정합, sync), sync-auditor 판정, D21, plan.md의 화면 접속 안내 정정, 연습 표지 `y` 정리, AC-DEPLOY-013 1단계 ㉮ 문구 정정(manager-spec 몫).
+- 미확인: 로그인한 뒤의 화면과 기능. M4의 독립 평가(sync-auditor)는 아직 하지 않았다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<sync 단계 대기>_
+- sync_complete_at: 2026-12-09
+- sync_commit_sha: pending-backfill-sync
+- sync_status: audit-pass
+- changelog_entry_position: `CHANGELOG.md` `[Unreleased]`의 Added·Changed·Removed·Security(Removed 절은 새로 만듦)
+- b12_self_test_a: 쓰기 전 `grep -c 'SPEC-DEPLOY-001' CHANGELOG.md` → `0`
+- b12_self_test_b: `grep -oE 'AC-([A-Z0-9]+-)*[0-9]+' acceptance.md | sort -u | wc -l` → `25`, CHANGELOG의 "인수 기준 25개"와 같다
+- b12_self_test_c: CHANGELOG·README에 적은 경로를 `ls`로 확인했다(`deploy/k3s/deploy.sh`는 은퇴로 없음이 맞다)
+- frontmatter_status_transitions: `spec.md`·`plan.md` `in-progress → implemented → completed`(sync 커밋 하나에 실음, `updated: 2026-12-09` 그대로). 나머지 산출물에는 `status:` 필드가 없다
+- sync_auditor_verdict: 재감사 PASS 0.90(Functionality 0.93, Security 0.93, Craft 0.85, Consistency 0.90). 첫 감사는 FAIL 0.79였고 막는 지적 F1~F3을 고쳤다(`.moai/reports/sync-audit/SPEC-DEPLOY-001-m5.md`)
+
+**주장**: REQ-DEPLOY-021의 대상 절(README 배포 절, `tech.md` §2·§3.9·§4·§5·§7, `product.md` 로드맵 6·OI-02·OI-04·OI-05, `structure.md` §5, `problem-notebook-spec.md` §5)과 CHANGELOG를 고쳤고, AC-DEPLOY-025의 명령 28개가 모두 기대값을 만족한다.
+
+**증거**: `bash .moai/state/verify/sync-m5/ac25.sh`(추적 안 함, 2026-12-09 작업 트리 `fad7bbd` + 커밋 전 수정). 1~11번은 모두 `0`. 12번 README 10·tech.md 10·structure.md 5. 13번 `1 1 1`. 14번 1, 15번 1, 16번 `2 1`, 17번 `4 1`, 18번 `1 1 1 1`, 19번 1, 20번 `1 1 3 1 1 1 4`, 21번 3, 22번 `4 2 1`, 23번 3, 24번 `3 1 1 1`, 25번 `2 4 2`, 26번 `1 1`, 27번 `2 2 1 1 5`, 28번 `2 1 1 2 2`.
+
+**기준**: 같은 작업 트리에서 이번에 돌린 값이다. 수정 전 값은 acceptance.md AC-DEPLOY-025의 "지금" 값이다.
+
+**미검증**:
+- Secret `ghcr-pull`을 만드는 명령과 자격 증명 종류는 저장소와 진행 기록에 없어 README에 적지 않았다(spec.md RR6). README는 이름과 용도만 적는다.
+- README의 관리자 초기 설정 명령 가운데 네임스페이스·Secret `problem-notebook` 생성은 예전 README 절차를 옮긴 것이고, 이번 운영 전환에서는 이미 있던 객체를 썼다(진행 기록 M4 4-2·4-3). 새 클러스터에서 처음부터 돌려 본 적은 없다.
+- 로그인한 뒤의 화면과 기능은 확인하지 않았다(§E.2 4-8과 같다).
+- sync-auditor 판정 기록: 첫 감사 FAIL 0.79, F11을 뺀 F1~F12를 고쳤다(F11은 남은 위험). 재감사 PASS 0.90(`.moai/reports/sync-audit/SPEC-DEPLOY-001-m5.md`).
+- 재감사가 남긴 낮은 지적(선택): N1 `tech.md:207`이 `Dockerfile:21`을 인용하지만 CMD는 23행이다. N2 `codemaps/entry-points.md:108`·`:109`의 `deployment.yaml` 줄 번호 인용이 낡았다(실제 35행·56행). N3 예전 "F1~F12를 고쳤다" 문구가 F11 미수정과 어긋났다(이 줄에서 바로잡음). N1·N2는 고치지 않았다.
+
+**잔여 위험**:
+- M5에서 연습 표지 `problem-notebook.drill/marker: y`를 지웠다(`deploy/k3s/deployment.yaml`이 `355110c`와 같다).
+- 이 sync PR은 `deployment.yaml`을 바꾸므로 병합하면 `decide`가 건너뛰지 않는다. 게시(`publish`)가 돌고, `CD_ENABLED`가 `true`이면 갱신(`bump`)과 Argo CD 롤아웃이 한 번 이어진다(`.github/workflows/cd.yml:80`, `:179`). 운영 배포이므로 병합 뒤 Synced·Healthy와 확인 Job 결과를 읽는다.
+- AC-DEPLOY-025 명령 일부(20~28번 하위 명령)는 수정 전부터 1 이상이라 새 내용 없이도 통과할 수 있고, 어떤 명령도 보지 않는 절별 내용도 있다(감사 F11). 그 내용은 문서를 읽어서 확인했다.
+- `tech.md`·`structure.md`의 대상 절 밖(예: §6 로그 목표, 다른 절의 HTTP Basic 설명)에는 옛 표현이 남을 수 있다(spec.md §7 범위 밖).
+- 감사 F11(AC-DEPLOY-025 일부 명령이 새 내용 없이도 통과)은 고치지 않고 남은 위험으로 인정했다.
+- 커밋 SHA는 sync 커밋 뒤에 채운다.
 
 ## §F Phase 4 Mode Selection
 

@@ -1,10 +1,10 @@
 ---
 id: SPEC-DEPLOY-001
 title: "운영 배포 자동화(CD) — main 병합 뒤 GHCR 게시와 Argo CD GitOps 배포"
-version: "0.10.0"
-status: in-progress
+version: "0.11.0"
+status: completed
 created: 2026-12-04
-updated: 2026-12-08
+updated: 2026-12-09
 author: antam2010
 priority: P1
 phase: "v0.4.0 target"
@@ -30,6 +30,7 @@ tier: L
 | 0.8.0 | 2026-12-05 | antam2010 (manager-spec 작성) | run 진입 계획 감사(`.moai/reports/plan-audit/SPEC-DEPLOY-001-review-4.md`, FAIL 0.89, STOP)의 막는 결함 D31과 선택 결함 D32·D33만 반영했다. 감사 3회 한도를 넘는 반영이며 사용자가 승인했다. `decide`의 대상 커밋은 자동이면 `github.event.workflow_run.head_sha`, 수동이면 `inputs.commit`이고 `github.sha`는 쓰지 않는다. 게시 잡은 대상 커밋의 트리를 빌드하고 존재 확인 스크립트는 `main`에서 읽는다. 검사 규칙 `wf-source`와 위반 사례 셋을 더했다(D31). `decide`·`bump`는 전체 이력을 받고, 조상 판정과 기록된 커밋 풀기가 git 오류로 끝나면 종료 코드 1로 실패한다(D32). 확인 Job의 시도별 제한 시간(5초)과 간격(3초)을 정하고 응답 지연 시험 사례를 더했다(D33). 이 판에서 spec.md는 REQ-001·005·020의 근거 줄만 고쳤고 요구사항 문장은 바꾸지 않았다. 요구사항 21개, 인수 기준 25개 그대로 |
 | 0.9.0 | 2026-12-08 | antam2010 (manager-spec 작성) | M3 독립 평가 1회차(FAIL)에서 AC-DEPLOY-021 1단계 셸 추적 검색이 1줄을 냈다. 그 줄은 `deploy/ci/test/image-exists-test.sh`의 `xtrace` 사례 이름 문자열이고, 이 사례는 `image-exists.sh`를 일부러 `bash -x`로 불러 토큰이 찍히지 않음을 증명한다. 사용자 결정(2026-12-08)대로 시험은 두고, acceptance.md의 AC-DEPLOY-021만 고쳤다. 예외는 그 한 줄을 파일 이름과 줄 내용 전체로 고정해 빼고, 예외 줄 수 1·나머지 0·`xtrace` 사례 통과를 함께 요구한다. 제품 스크립트와 `cd.yml`은 예외 없이 0줄이다. 이 판에서 spec.md는 frontmatter와 이 줄만 바꿨다. 요구사항 21개, 인수 기준 25개 그대로 |
 | 0.10.0 | 2026-12-08 | antam2010 (manager-spec 작성) | 첫 push 전 공개 저장소 정리. 사용자 결정(2026-12-08)대로 서버 접속 세부(접속 지점과 포트, 서버 로그인 계정과 그 그룹·sudo 동작, 사설 주소, 사설 서버의 내부 포트 번호, ssh 터널 예시 명령)와 이 PC의 파일 경로를 SPEC 폴더의 모든 문서에서 지우고 중립 문구로 바꿨다. 서버 별칭, 다른 인프라 저장소 이름과 그 자격 증명 객체 이름, Ingress와 상태 확인에 쓰는 공개 서비스 도메인은 요구사항에 필요해 남겼다. 이 판에서 spec.md는 frontmatter, 전제 A1의 계정 표기, 이 줄만 바꿨다. 요구사항과 인수 기준의 뜻과 번호는 그대로다. 요구사항 21개, 인수 기준 25개 그대로 |
+| 0.11.0 | 2026-12-09 | antam2010 (manager-spec 작성) | sync 단계 정정 세 건. ① D21: REQ-DEPLOY-021에 대상 절마다 담을 내용을 plan.md §I대로 적고(절별 내용), AC-DEPLOY-025에 절별 확인 명령 20~28번(`problem-notebook-spec.md` §5 포함)과 acceptance.md §3.1 절별 대응표를 더했다. ② 화면 접속 안내 정정: M4 4-2 US-3에서 HTTPS NodePort는 연결이 끊기고 HTTP NodePort가 200을 돌려주었으며, 터널 목적지는 접속 지점의 `localhost`가 아니라 클러스터 노드 주소여야 했다(progress.md M4 4-2). plan.md·design.md·research.md의 안내를 고쳤다. ③ AC-DEPLOY-013 1단계 ㉮를 "실제 파일에서 `syncPolicy`를 지운 것"으로 고쳤다(4-5 뒤 실제 파일은 켠 뒤 상태다). 이 판에서 spec.md는 frontmatter, REQ-DEPLOY-021, 이 줄만 바꿨다. 요구사항 21개, 인수 기준 25개 그대로(새 ID 없음) |
 
 > 근거 표기: `path:line`은 저장소 루트 기준이다. "조사:n"은 `.moai/state/verify/4a2b11f7/cd-discovery.md`의 n행(git 제외, 이 PC의 작업 트리에만 있음. 파일 기록과 인용 대조는 research.md §2.8이고, 요구사항이 기대는 사실은 모두 research.md §2에 옮겼다)이고, "research.md §n"·"plan.md §n"·"design.md §n"은 이 폴더의 문서다. 결정의 이유는 §2와 design.md §7에 함께 적었다.
 
@@ -299,7 +300,19 @@ Secret `problem-notebook`과 `ghcr-pull`은 Git에 들어가거나 Argo CD의 �
 
 #### REQ-DEPLOY-021 — 문서 정합 [Ubiquitous, Unwanted]
 
-README의 k3s 배포 절, `tech.md` §2·§3.9·§4·§5·§7, `product.md`의 로드맵 6 행과 OI-02·OI-04·OI-05 행, `structure.md` §5, `problem-notebook-spec.md` §5(아래 "대상 절")는 Argo CD GitOps 배포 경로, 사용자 단계, 관리자 초기 설정, 두 스위치(K1 `CD_ENABLED`, K2 자동 동기화 끄기), 되돌리기(R1 `git revert`와 R2 고정 실행 `gh workflow run cd.yml`, 둘 다 K1을 먼저 끄고 끝나지 않은 CD 실행이 없을 때 시작하는 절차)와 비상 절차를 적어야 하고, `tech.md` §3.9의 이전 결정(server-mini2 kustomize와 자체 실행기)이 대체되었음을 밝혀야 한다(shall). 대상 절은 지금 상태를 말하는 문장에서 아래 운영 사실과 어긋나지 않아야 한다(shall not).
+README의 k3s 배포 절, `tech.md` §2·§3.9·§4·§5·§7, `product.md`의 로드맵 6 행과 OI-02·OI-04·OI-05 행, `structure.md` §5, `problem-notebook-spec.md` §5(아래 "대상 절")는 각각 아래 "절별 내용"에 그 절의 몫으로 적은 내용을 담아야 한다(shall). 대상 절은 지금 상태를 말하는 문장에서 아래 운영 사실과 어긋나지 않아야 한다(shall not).
+
+- 절별 내용(근거는 plan.md §I, 확인 명령은 AC-DEPLOY-025, 절과 명령 번호의 대응은 acceptance.md §3.1)
+  - README의 k3s 배포 절: GitOps 흐름(병합 → CI → GHCR `ghcr.io/antam2010/problem-notebook` 게시 → `deploy/k3s/kustomization.yaml` 이미지 항목의 갱신 커밋 → Argo CD 동기화), 사용자 단계(패키지의 Manage Actions access에 이 저장소를 Write로 연결, 저장소 변수 `CD_ENABLED`), 관리자 초기 설정(네임스페이스, Secret `problem-notebook`·`ghcr-pull`, Pod Security `restricted` 라벨, `deploy/argocd/appproject.yaml`·`deploy/argocd/application.yaml` 적용), 두 스위치(K1 `CD_ENABLED`, K2 `spec.syncPolicy.automated` 지우기), 되돌리기(R1 `git revert`와 R2 고정 실행 `gh workflow run cd.yml`, 둘 다 `CD_ENABLED`를 `false`로 끄고 `gh run list --workflow cd.yml`로 끝나지 않은 CD 실행이 없음을 확인한 뒤 시작하는 절차), 비상 절차(kubectl `rollout undo`), 로컬 점검(`deploy/ci/check-manifests.sh`), 첫 계정 만들기(`scripts/create-user.mjs`).
+  - `tech.md` §2: 로컬과 운영의 로그인은 이메일·비밀번호 방식이고 `NOTEBOOK_USER`·`NOTEBOOK_PASSWORD`를 쓰지 않는다.
+  - `tech.md` §3.9: 지금의 결정(Argo CD GitOps, 매니페스트는 이 저장소 `deploy/k3s`의 kustomize, 게시는 GitHub 호스티드 워크플로, 이미지 반영은 `main`의 갱신 커밋)과, 이전 결정(server-mini2 kustomize, 자체 실행기, `v*` 태그 출시)이 대체되었다는 기록.
+  - `tech.md` §4: `NOTEBOOK_USER`·`NOTEBOOK_PASSWORD` 행이 없고, 운영 마이그레이션은 init 컨테이너(초기화 컨테이너)로 한다.
+  - `tech.md` §5: 인증은 이메일·비밀번호 로그인과 세션이고, CI 권한 행에 `cd.yml`의 잡별 권한(`packages: write`는 게시 잡, `contents: write`는 갱신 잡, 나머지는 `contents: read`)이 있다.
+  - `tech.md` §7: 현재 상태에 CD 워크플로(`cd.yml`)와 Argo CD가 있고, 목표의 Release·Deploy가 병합 뒤 게시 → 원하는 이미지의 갱신 커밋 → Argo CD 동기화다.
+  - `product.md` 로드맵 6 행: CD 부분(Argo CD 배포)이 먼저 끝났고 워커·백업·로그 수집 등 나머지 범위가 남는다.
+  - `product.md` OI-02 행: LiteLLM은 클러스터에 `ai/ai-gateway`로 있고 모델과 제공자는 미결이다. OI-04 행: 서비스 주소는 `notebook.daeho.shop`이다. OI-05 행: server-mini2 저장소 확보는 이 SPEC의 선행 조건이 아니게 되었다(문구 "선행 조건이 아니").
+  - `structure.md` §5: `deploy/k3s`의 kustomize 구성(`kustomization.yaml`, `ingress.yaml`, 확인 Job `smoke-job.yaml`, `deploy.sh` 은퇴), `deploy/argocd`와 `deploy/ci`, 매니페스트는 이 저장소에 두고 Argo CD가 배포한다는 것.
+  - `problem-notebook-spec.md` §5: 운영 배포는 Argo CD GitOps이고, 이미지 레지스트리는 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`, 외부 접속 경로는 `notebook.daeho.shop`이며, 운영 PostgreSQL 접속 정보는 Secret `problem-notebook`의 `DATABASE_URL`로 전달하고(주소는 적지 않는다), Node.js 런타임의 로그인은 이메일·비밀번호다.
 
 - 운영 사실(research.md §2·§3·§8): 로그인은 이메일·비밀번호 방식이고(세션 쿠키, 2026-12-05 앱 코드로 다시 확인, research.md §3), HTTP Basic과 `NOTEBOOK_USER`·`NOTEBOOK_PASSWORD`는 쓰지 않는다. 서비스 주소는 `notebook.daeho.shop`이고, LiteLLM은 클러스터의 `ai/ai-gateway`이며, 이미지는 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`에 있고, 배포 경로는 Argo CD 하나다(REQ-DEPLOY-009).
 - 금지 범위: 대상 절 밖의 문장은 이 요구사항이 다루지 않는다(§7 "배포와 무관한 문서 절의 로그인 설명"). 대상 절 안에서도 `tech.md` §3.9의 대체된 결정 기록과, `대체`나 `은퇴`를 함께 적어 지난 결정이나 은퇴한 파일임을 밝힌 줄은 지금 상태를 말하는 문장이 아니다(AC-DEPLOY-025의 예외).

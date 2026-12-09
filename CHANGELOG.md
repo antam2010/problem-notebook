@@ -22,6 +22,13 @@
   - 결과가 나온 뒤 "다시 요청" 메뉴에서 "용어만 다시", "문제 답 채우기", "강의 노트만 다시", "직접 입력" 가운데 하나를 골라 이어서 요청한다. 모델이 없는 기본 정리 모드에서는 쓸 수 없고, 그 이유를 화면에 보인다.
   - 모든 단추·메뉴·선택 상자를 키보드만으로 쓸 수 있다. 상태 제목이 바뀌면 화면 읽기 프로그램에 알리고, "다시 요청" 메뉴는 Esc로 닫히며 닫힌 뒤 초점이 "다시 요청" 단추로 돌아온다. 누르는 영역은 가로세로 44px 이상이고, 움직임 줄이기를 켜 두면 화면 전환 효과를 쓰지 않는다.
 - 화면 상태를 정하는 순수 함수 모듈 `app/assistant-view-model.ts`와 그 시험 166개(`app/assistant-view-model.test.ts`)를 더했다.
+- 운영 배포를 Argo CD GitOps로 자동화했다(SPEC-DEPLOY-001). 요구사항 21개, 인수 기준 25개다. 2026-12-09부터 `main` 병합이 곧 운영 배포다.
+  - CD 워크플로 `.github/workflows/cd.yml`을 더했다. `main` push의 CI(`name: CI`)가 성공하면 `decide` → `publish` → `bump` 순서로 돈다. `publish`는 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`에 `sha-<40자리 커밋>` 태그가 있는지 먼저 확인하고, 없을 때만 빌드해 올린다. `bump`는 `deploy/k3s/kustomization.yaml` 이미지 항목의 `newTag`·`digest`를 바꾼 갱신 커밋을 `main`에 push한다. 수동 실행(`workflow_dispatch`, 입력 `commit`)으로 특정 코드 커밋을 고정할 수 있다.
+  - 자동 갱신 스위치로 저장소 변수 `CD_ENABLED`를 둔다. `true`일 때만 자동 실행이 갱신 커밋을 남기고, 수동 실행은 스위치와 관계없이 돈다.
+  - `deploy/ci/`에 배포 스크립트와 시험을 더했다. `check-manifests.sh`(매니페스트·Argo CD 객체·워크플로 검사), `image-exists.sh`(태그 존재 확인), `bump-image.sh`(갱신 판정과 순서 보호, push 다시 시도 3번), `test/`의 시험이다.
+  - Argo CD 객체 `deploy/argocd/appproject.yaml`(출처는 이 저장소, 대상은 `problem-notebook` 네임스페이스, 클러스터 범위 리소스 거부, 네임스페이스 리소스는 Deployment·Service·Ingress·Job만)과 `deploy/argocd/application.yaml`(이 저장소 `main`의 `deploy/k3s`, 자동 동기화 selfHeal 켬·prune 끔·retry 3번)을 더했다.
+  - `deploy/k3s/kustomization.yaml`, Ingress `deploy/k3s/ingress.yaml`(`notebook.daeho.shop`), 동기화 뒤 확인 Job `deploy/k3s/smoke-job.yaml`(Argo CD PostSync 훅)을 더했다.
+  - CI에 `deploy-check` 잡을 더했다. `deploy/ci/check-manifests.sh`로 매니페스트를 검사하고 읽기 권한만 쓴다.
 
 ### Changed
 
@@ -32,8 +39,16 @@
 - `.gitignore`에 테스트 산출물 폴더 `/.vitest/`를 더했다.
 - SPEC-ASSIST-001의 D7(용어 뜻은 원문에 적힌 것만 쓰고, 없으면 비워 둔다)을 SPEC-ASSIST-002의 D9로 대신했다. 원문에 용어 뜻이나 문제 답이 없으면 모델이 채우고 채운 값에는 "AI가 채움" 표시를 달며, 저장하기 전에 고치거나 선택을 해제할 수 있다. 원문에 적힌 값은 적힌 그대로 옮긴다.
 - 양 도우미 창에서 채팅·등록 초안 탭, 탭 자동 전환, "예시 원문 넣기" 단추를 없앴다. 이전에 만든 초안은 채움 표시 없이 그대로 열린다.
+- `deploy/k3s/deployment.yaml`을 운영 객체와 맞췄다. Pod에 `imagePullSecrets: ghcr-pull`과 운영에 있던 AppArmor 설정을 넣었다(SPEC-DEPLOY-001).
+- 배포 문서를 Argo CD GitOps 기준으로 고쳤다. `README.md`의 "미니서버 k3s 배포" 절(흐름, 사용자 단계, 관리자 초기 설정, 스위치 K1·K2, 되돌리기 R1·R2, 비상 절차, 로컬 점검, 첫 계정 만들기), `.moai/project/tech.md`·`product.md`·`structure.md`, `problem-notebook-spec.md` §5다. `tech.md` §3.9의 server-mini2 kustomize·자체 실행기·`v*` 태그 결정은 대체되었다는 기록으로 남겼다. 문서의 로그인 설명도 이메일·비밀번호 방식으로 고쳤다.
+
+### Removed
+
+- 손 배포 스크립트 `deploy/k3s/deploy.sh`를 은퇴시켰다. 비상시에는 README의 kubectl 절차를 쓴다(SPEC-DEPLOY-001).
 
 ### Security
 
 - `.dockerignore`를 넓혔다. MoAI·Claude Code 도구 파일, 저장소 관리 파일, 루트 문서와 배포·예제 폴더, 생성물과 테스트 산출물, 그리고 어느 깊이에 있든 로컬 비밀 파일(`.env*`, `.dev.vars*`, `*.pem`)이 Docker 빌드 컨텍스트에 들어가지 않는다.
 - CI 워크플로는 저장소 읽기 권한(`contents: read`)만 쓰고 비밀값을 쓰지 않는다.
+- CD 워크플로는 잡마다 권한을 따로 준다. 최상위는 `permissions: {}`이고, 쓰기 권한은 게시 잡의 `packages: write`와 갱신 잡의 `contents: write`뿐이다. 자격 증명은 `GITHUB_TOKEN` 하나이고 PAT·저장소 비밀값·자체 실행기를 쓰지 않는다. 빌드 단계에는 자격 증명이 없다(SPEC-DEPLOY-001).
+- 네임스페이스 `problem-notebook`에 Pod Security `restricted` 라벨을 적용했다. Secret `problem-notebook`·`ghcr-pull`은 Git과 Argo CD 밖에서 관리자만 다룬다(SPEC-DEPLOY-001).

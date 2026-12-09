@@ -9,6 +9,7 @@
 > - 0.7.0: 교차 확인 3회차 결함 D29를 반영했다(AC-DEPLOY-002 위반 사례 ㉣, §4, §5.1). 반영 내역은 progress.md §E.1에 있다.
 > - 0.8.0: run 진입 계획 감사(review-4)의 결함 D31·D32·D33을 반영했다(AC-DEPLOY-001·005·017·023, §3, §4, §5.1). 반영 내역은 progress.md §E.1에 있다.
 > - 0.9.0: AC-DEPLOY-021 1단계 셸 추적 검색에 `image-exists-test.sh`의 `xtrace` 누출 시험 사례 이름 줄 한 줄만 예외로 두고, 그 이유와 유효 조건(사례가 있고 통과할 것)을 적었다(사용자 결정 2026-12-08). 제품 스크립트와 `cd.yml`은 예외 없이 0줄이다.
+> - 0.11.0(2026-12-09, sync 단계 정정): D21을 반영해 AC-DEPLOY-025에 REQ-DEPLOY-021의 절별 내용을 확인하는 명령 20~28번(`problem-notebook-spec.md` §5 포함)을 더하고, 절과 명령 번호의 대응을 §3.1에 두었다. 새 인수 기준 ID는 없다. AC-DEPLOY-013 1단계 ㉮를 "실제 `application.yaml`에서 `syncPolicy` 블록을 지운 것"으로 고쳤다(M4 4-5 뒤 실제 파일은 켠 뒤 상태다, progress.md M4 4-5). ㉯·㉰의 뜻은 그대로다.
 
 ## 1. 공통 전제
 
@@ -214,7 +215,7 @@
   - Y: 확인 경로를 되돌리고 연습 표지 값을 `y`로 바꾼다. 표지는 지우지 않고 남긴다(plan.md M4 4-7).
   - 확인 경로는 확인 Job의 환경 변수 값이고, CI의 확인 코드 시험은 대상 주소와 경로를 스스로 주입하므로(AC-DEPLOY-023) X·Y도 CI를 통과한다.
 - **When**
-  - 1단계: 검사 스크립트의 `app-sync` 규칙을 세 사례에 돌린다. ㉮ 실제 `application.yaml`(design.md §3.4의 처음 상태, 정상 사례), ㉯ 실제 파일에 M4 4-5의 변경(`automated`의 `selfHeal: true`·`prune: false`와 `retry`)만 더한 정상 사례, ㉰ ㉯에서 `prune` 값만 `true`로 바꾼 위반 사례
+  - 1단계: 검사 스크립트의 `app-sync` 규칙을 세 사례에 돌린다. ㉮ 실제 `application.yaml`에서 `spec.syncPolicy` 블록을 지운 것(design.md §3.4의 처음 상태, 정상 사례. M4 4-5 뒤의 실제 파일은 켠 뒤 상태이므로 지운 복사본으로 만든다), ㉯ ㉮에 M4 4-5의 변경(`automated`의 `selfHeal: true`·`prune: false`와 `retry`)만 더한 정상 사례, ㉰ ㉯에서 `prune` 값만 `true`로 바꾼 위반 사례
   - 2단계: M4 4-5 PR의 `deploy/argocd/application.yaml`에서 `yq '.spec.syncPolicy.retry.limit'`를 읽고, 그 PR의 CI에서 `deploy-check` 잡의 결론을 읽는다
   - 2단계: (관리자) X 병합 뒤 1분 간격으로 `kubectl -n argocd get application problem-notebook -o jsonpath='{.status.operationState.operation.sync.revision} {.status.operationState.operation.initiatedBy.automated} {.status.operationState.phase} {.status.operationState.retryCount} {.status.sync.status}'`를 읽는다
   - 2단계: (관리자) 같은 동안 `kubectl -n problem-notebook get pod -l app.kubernetes.io/name=problem-notebook -o jsonpath='{.items[*].metadata.uid}'`와 `kubectl -n problem-notebook get deployment problem-notebook -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision} {.status.readyReplicas}'`를 읽는다
@@ -403,7 +404,7 @@
   - 예외 E1: `tech.md` §3.9는 대체된 결정의 기록이라 옛 표현을 세지 않는다. 대신 `대체`가 있어야 한다(14번).
   - 예외 E2: 옛 표현을 세는 절 범위(1·2·3·4·9·10번)에서는 `대체`나 `은퇴`가 함께 든 줄을 세지 않는다. 지난 결정이나 은퇴한 파일을 밝히는 줄이기 때문이다. `product.md`의 표 행(5~8번)은 한 줄이 한 행이라 이 예외를 두지 않는다.
   - 범위 밖: spec.md §7 "배포와 무관한 문서 절의 로그인 설명"에 꼽은 줄.
-- **When** 아래 명령을 모두 실행한다. "지금"은 2026-12-05 작업 트리(`8cde045`)에서 잰 값이다
+- **When** 아래 명령을 모두 실행한다. 1~19번의 "지금"은 2026-12-05 작업 트리(`8cde045`)에서, 20~28번의 "지금"은 sync 단계 문서 수정 전인 2026-12-09 작업 트리(`fad7bbd`)에서 잰 값이다. 20~28번은 REQ-DEPLOY-021의 절별 내용을 절마다 확인하고, 절과 명령 번호의 대응은 §3.1에 있다
   - 옛 표현(지금 상태를 말하는 문장)
     1. tech.md §2: `sed -n '/^## 2\./,/^## 3\./p' "$T" | grep -vE '대체|은퇴' | grep -cE 'HTTP Basic|NOTEBOOK_(USER|PASSWORD)'` — 지금 2(`:62`, `:63`)
     2. tech.md §4: `sed -n '/^## 4\./,/^## 5\./p' "$T" | grep -vE '대체|은퇴' | grep -cE 'HTTP Basic|NOTEBOOK_(USER|PASSWORD)|운영 배포 SPEC에서 정한다'` — 지금 3(`:178`, `:179`, `:210`)
@@ -425,10 +426,21 @@
     17. README 두 스위치: `grep -c 'CD_ENABLED' "$R"`(K1), `grep -c 'automated' "$R"`(K2, `spec.syncPolicy.automated`를 지우는 절차) — 지금 0, 0
     18. README 되돌리기: `grep -c 'git revert' "$R"`(R1), `grep -c 'gh workflow run cd.yml' "$R"`(R2), `grep -cE 'CD_ENABLED.*false' "$R"`(K1 끄기), `grep -c 'gh run list --workflow cd.yml' "$R"`(끝나지 않은 실행 확인) — 지금 모두 0
     19. README 비상 절차: `grep -c 'rollout undo' "$R"` — 지금 0
+  - 절별 내용(REQ-DEPLOY-021 "절별 내용")
+    20. README GitOps 흐름·관리자 초기 설정·로컬 점검·첫 계정: `grep -c 'ghcr.io/antam2010/problem-notebook' "$R"`(게시), `grep -c 'kustomization.yaml' "$R"`(갱신 커밋의 대상), `grep -c 'deploy/argocd/application.yaml' "$R"`, `grep -c 'ghcr-pull' "$R"`(Secret), `grep -c 'pod-security.kubernetes.io/enforce' "$R"`(PSA 라벨), `grep -c 'deploy/ci/check-manifests.sh' "$R"`, `grep -c 'scripts/create-user.mjs' "$R"` — 지금 0, 0, 0, 0, 0, 0, 4
+    21. tech.md §2 로그인: `sed -n '/^## 2\./,/^## 3\./p' "$T" | grep -c '이메일'` — 지금 1
+    22. tech.md §3.9 지금의 결정: `sed -n '/^### 3\.9 /,/^### 3\.10 /p' "$T"`의 출력에서 `grep -c 'Argo CD'`, `grep -c 'deploy/k3s'`, `grep -c '갱신 커밋'` — 지금 0, 1, 0
+    23. tech.md §4 마이그레이션: `sed -n '/^## 4\./,/^## 5\./p' "$T" | grep -cE 'init 컨테이너|초기화 컨테이너'` — 지금 2
+    24. tech.md §5 인증과 CD 권한: `sed -n '/^## 5\./,/^## 6\./p' "$T"`의 출력에서 `grep -c '이메일'`, `grep -c 'cd\.yml'`, `grep -c 'packages: write'`, `grep -c 'contents: write'` — 지금 3, 0, 0, 0
+    25. tech.md §7 현재와 목표: `sed -n '/^## 7\./,/^## 8\./p' "$T"`의 출력에서 `grep -c 'cd\.yml'`, `grep -c 'Argo CD'`, `grep -c '갱신 커밋'` — 지금 0, 0, 0
+    26. product.md 로드맵 6·OI-05: `grep -E '^\| 6 \|' "$P" | grep -c '워커'`, `grep -E '^\| OI-05 \|' "$P" | grep -c '선행 조건이 아니'` — 지금 1, 0
+    27. structure.md §5 구성: `sed -n '/^## 5\./,/^## 6\./p' "$S"`의 출력에서 `grep -c 'deploy/ci'`, `grep -c 'kustomization.yaml'`, `grep -c 'ingress.yaml'`, `grep -c 'smoke-job.yaml'`, `grep -c 'Argo CD'` — 지금 모두 0
+    28. problem-notebook-spec.md §5: `sed -n '/^## 5\./,/^## 6\./p' "$N"`의 출력에서 `grep -c 'Argo CD'`, `grep -c 'ghcr.io/antam2010/problem-notebook'`, `grep -c 'notebook.daeho.shop'`, `grep -c '이메일'`, `grep -c 'DATABASE_URL'` — 지금 0, 0, 0, 0, 1
 - **Then**
   - 1~11번은 모두 `0`이다.
   - 12번은 세 문서에서 각각 1 이상이고, 13번의 세 값은 모두 `1`이다.
-  - 14~19번의 값은 모두 1 이상이다.
+  - 14~28번의 값은 모두 1 이상이다. 20~28번처럼 한 번호에 명령이 여럿이면 각 명령의 값이 1 이상이어야 한다.
+  - 이미 1 이상인 값(21·23·24·26번의 일부, 20번의 `scripts/create-user.mjs`, 28번의 `DATABASE_URL`)은 sync 단계에서 그 내용을 지우지 않았음을 확인하는 몫이다.
 
 ## 3. 추적표
 
@@ -454,7 +466,28 @@
 | REQ-DEPLOY-018 | AC-DEPLOY-020, AC-DEPLOY-021 |
 | REQ-DEPLOY-019 | AC-DEPLOY-022, AC-DEPLOY-023 |
 | REQ-DEPLOY-020 | AC-DEPLOY-001, AC-DEPLOY-024 |
-| REQ-DEPLOY-021 | AC-DEPLOY-025 |
+| REQ-DEPLOY-021 | AC-DEPLOY-025(절별 대응은 §3.1) |
+
+### 3.1 REQ-DEPLOY-021 절별 대응
+
+REQ-DEPLOY-021의 "절별 내용"과 운영 사실을 대상 절마다 AC-DEPLOY-025의 명령 번호로 잇는다. 옛 표현은 지금 상태를 말하는 문장이 운영 사실과 어긋나지 않는지를, 있어야 할 내용은 절별 내용을 본다.
+
+| 대상 절 | 절별 내용 | 옛 표현(0이어야 함) | 있어야 할 내용(1 이상) |
+|---|---|---|---|
+| README k3s 배포 절 | GitOps 흐름, 사용자 단계, 관리자 초기 설정, 두 스위치, 되돌리기, 비상 절차, 로컬 점검, 첫 계정 | 11 | 12, 16, 17, 18, 19, 20 |
+| `tech.md` §2 | 이메일·비밀번호 로그인, Basic 변수 없음 | 1 | 21 |
+| `tech.md` §3.9 | 지금의 결정과 대체 기록 | 없음(예외 E1) | 12, 14, 22 |
+| `tech.md` §4 | Basic 변수 행 없음, init 컨테이너 마이그레이션 | 2 | 23 |
+| `tech.md` §5 | 이메일·비밀번호 로그인, `cd.yml` 잡별 권한 | 3 | 24 |
+| `tech.md` §7 | 현재의 CD 워크플로와 Argo CD, 목표의 게시 → 갱신 커밋 → 동기화 | 4 | 25 |
+| `product.md` 로드맵 6 행 | CD 부분 끝남, 워커 등 남음 | 5 | 13, 26 |
+| `product.md` OI-02 행 | `ai/ai-gateway`, 모델·제공자 미결 | 6 | 13 |
+| `product.md` OI-04 행 | `notebook.daeho.shop` | 7 | 13 |
+| `product.md` OI-05 행 | 선행 조건이 아니게 됨 | 8 | 26 |
+| `structure.md` §5 | `deploy/k3s` kustomize 구성, `deploy/argocd`·`deploy/ci`, Argo CD 배포 | 9 | 12, 15, 27 |
+| `problem-notebook-spec.md` §5 | Argo CD GitOps, GHCR 패키지, `notebook.daeho.shop`, `DATABASE_URL` Secret, 이메일·비밀번호 로그인 | 10 | 28 |
+
+- 12번은 README·`tech.md`·`structure.md` 파일 전체를 세므로 절 하나에 묶이지 않는다. 절 범위의 확인은 22·25·27번이 맡는다.
 
 ## 4. 경계 상황
 
@@ -504,7 +537,7 @@
 - 스크립트 분기마다 시험이 하나 이상 있다.
   - `bump-image.sh`: 형식 오류, 도달 불가, 부모 없는 커밋, 이미지 항목만 바뀐 커밋(단일 부모와 병합 커밋, 자동은 건너뜀·수동은 거절), 다른 파일도 바꾼 병합 커밋, 조상, 같음, 자손, push 한 번 거절 뒤 성공, 처음 세 push 거절 뒤 네 번째 성공, 네 push 모두 거절(첫 시도와 다시 시도 3번), 옛 7자리 기록, 기록된 커밋을 풀 수 없음(이력에 없는 커밋의 `sha-<40>`, 맞지 않는 옛 7자리. 종료 코드 1).
   - `image-exists.sh`: 있음(200), 없음(404), 오류(매니페스트 401·403·429·500, 토큰 발급 401, 닫힌 포트), 그리고 파일·`GITHUB_ENV`·`curl` 인자·출력에 토큰을 남기지 않음(AC-DEPLOY-017).
-  - `check-manifests.sh`: 정상 사례는 실제 저장소 파일 전체, `cd.yml`에 `latest`·`:latest`가 든 한국어 주석만 더한 것(AC-DEPLOY-003 ㉯), `application.yaml`의 두 상태(AC-DEPLOY-013 ㉮·㉯)다. 위반 사례는 design.md §3.8의 규칙마다 하나 이상이고, 모두 §1의 위반 사례 조건으로 판정한다.
+  - `check-manifests.sh`: 정상 사례는 실제 저장소 파일 전체, `cd.yml`에 `latest`·`:latest`가 든 한국어 주석만 더한 것(AC-DEPLOY-003 ㉯), `application.yaml`의 두 상태(AC-DEPLOY-013 ㉮ 실제 파일에서 `syncPolicy` 블록을 지운 처음 상태, ㉯ 켠 뒤 상태)다. 위반 사례는 design.md §3.8의 규칙마다 하나 이상이고, 모두 §1의 위반 사례 조건으로 판정한다.
 
     | 규칙 | 위반 사례(정상 사례에서 바꾸는 한 곳) | 인수 기준 |
     |---|---|---|
