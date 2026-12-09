@@ -1,10 +1,10 @@
 ---
 id: SPEC-DEPLOY-001
 title: "운영 배포 자동화(CD) — main 병합 뒤 GHCR 게시와 Argo CD GitOps 배포"
-version: "0.8.0"
-status: in-progress
+version: "0.11.0"
+status: completed
 created: 2026-12-04
-updated: 2026-12-08
+updated: 2026-12-09
 author: antam2010
 priority: P1
 phase: "v0.4.0 target"
@@ -37,6 +37,7 @@ tier: L
 | 0.6.0 | 2026-12-05 | 계획 감사 2회차(review-2, PASS 0.91)와 교차 확인(crossval-2, DISAGREE)의 결함 D18~D20·D22~D25 반영. 4-7 뒤 연습 표지를 일부러 남긴다고 적고(D24), 남는 위험 범위를 RR1~RR12로 고치고(D23), MX-3의 토큰 문구를 YAML에 적어 넘기는 곳으로 좁혔다(D25). 나머지는 spec.md·design.md·acceptance.md에서 고쳤다. D21은 REQ-021을 다시 써야 해서 이번 판에서 뺐다. 결함별 대응은 progress.md §E.1에 있다 |
 | 0.7.0 | 2026-12-05 | 교차 확인 3회차(crossval-3, DISAGREE)의 막는 결함 D29와 3회차 감사(review-3)의 선택 결함 D27만 반영했다(감사 3회 한도를 넘는 반영, 사용자 승인). MX-4에 `decide`의 두 조건 묶음을 이벤트 종류와 묶는다는 점을 적었다. 나머지는 spec.md·design.md·acceptance.md·research.md·spec-compact.md에서 고쳤다. 결함별 대응은 progress.md §E.1에 있다 |
 | 0.8.0 | 2026-12-05 | run 진입 계획 감사(review-4, FAIL 0.89, STOP)의 막는 결함 D31과 선택 결함 D32·D33만 반영했다(감사 3회 한도를 넘는 반영, 사용자 승인). M2에 `decide`의 대상 커밋 출처, 게시 잡의 두 checkout, `decide`·`bump`의 전체 이력과 기록된 커밋을 풀 수 없을 때의 시험을 넣고, AC-DEPLOY-005의 정적 부분을 M3 끝 조건에 넣었으며, 확인 코드 시험을 열네 번으로 고쳤다. 나머지는 spec.md·design.md·acceptance.md·research.md·spec-compact.md에서 고쳤다. 결함별 대응은 progress.md §E.1에 있다 |
+| 0.11.0 | 2026-12-09 | sync 단계 정정(spec.md 0.11.0과 같은 판 번호). 화면 접속 안내(§B.6, US-3)를 M4 4-2의 관찰대로 고쳤다. HTTPS NodePort는 연결이 끊기므로 HTTP NodePort를 쓰고, 터널 목적지는 접속 지점의 `localhost`가 아니라 클러스터 노드 주소다. §I 끝에 절별 내용의 기준이 REQ-DEPLOY-021과 AC-DEPLOY-025 20~28번이라는 줄을 더했다(D21). 나머지 정정(D21, AC-DEPLOY-013 ㉮)은 spec.md·acceptance.md·spec-compact.md에서 했다 |
 
 ## §A 맥락
 
@@ -153,7 +154,7 @@ design.md §1.2에 단계별 입력·출력·실패가 있다. 요약하면 병�
 
 ### B.6 보이기
 
-- Argo CD 화면은 사용자가 ssh 로컬 포트 전달로 `argocd-server`의 HTTPS NodePort를 자기 PC로 가져와 브라우저로 연다. 접속 지점, 계정, 주소, 포트 번호는 공개 저장소라 적지 않는다. 관리자 비밀번호는 사용자만 다룬다.
+- Argo CD 화면은 사용자가 ssh 터널로 `argocd-server`의 HTTP NodePort를 자기 PC로 가져와 브라우저로 연다. 터널의 목적지는 접속 지점의 `localhost`가 아니라 클러스터 노드의 주소다. HTTPS NodePort는 연결이 끊기고 HTTP NodePort는 200을 돌려준다. 처음 안내대로 `localhost`의 HTTPS 포트를 목적지로 두면 `Connection refused`가 난다(M4 4-2 US-3에서 확인, progress.md). 접속 지점, 계정, 주소, 포트 번호는 공개 저장소라 적지 않는다. 관리자 비밀번호는 사용자만 다룬다.
 - 오케스트레이터는 화면 대신 kubectl로 Application 상태를 읽는다(design.md §8).
 - GitHub 쪽에는 갱신 커밋까지만 보인다. 배포 결과 알림(argocd-notifications)은 범위 밖이다.
 
@@ -259,7 +260,7 @@ sudo가 필요한 단계는 없다. 서버 호스트의 파일·사용자·서�
 
 - **US-1 (병합 전)**: github.com 프로필 → Packages → `problem-notebook` → Package settings → Manage Actions access → Add repository → `antam2010/problem-notebook` → Role: Write. 이미 올린 패키지를 나중에 연결하면 기존 권한이 그대로 남는다(문서).
 - **US-2 (병합 전)**: 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable → 이름 `CD_ENABLED`, 값 `true`.
-- **US-3 (4-2에서 필요, 그 밖에는 선택)**: Argo CD 화면을 ssh 터널로 열어 diff와 동기화 결과를 본다. 관리자 비밀번호는 사용자가 직접 다룬다. 4-2에서 저장소 목록(Settings의 Repositories)에 `https://github.com/antam2010/problem-notebook.git` 항목이 없는지 보고 progress.md에 적는다(AC-DEPLOY-018). `repo-creds` Secret이 하나 이상이면 템플릿 URL을 보고 겹치는지 정하고(spec.md A4), 4-3에서 Service·Ingress가 `OutOfSync`이면 화면 diff를 본다(AC-DEPLOY-016).
+- **US-3 (4-2에서 필요, 그 밖에는 선택)**: Argo CD 화면을 ssh 터널로 열어(목적지는 클러스터 노드 주소의 HTTP NodePort, §B.6) diff와 동기화 결과를 본다. 관리자 비밀번호는 사용자가 직접 다룬다. 4-2에서 저장소 목록(Settings의 Repositories)에 `https://github.com/antam2010/problem-notebook.git` 항목이 없는지 보고 progress.md에 적는다(AC-DEPLOY-018). `repo-creds` Secret이 하나 이상이면 템플릿 URL을 보고 겹치는지 정하고(spec.md A4), 4-3에서 Service·Ingress가 `OutOfSync`이면 화면 diff를 본다(AC-DEPLOY-016).
 - **US-4 (필요할 때)**: AS-6의 kubectl 방식 수동 동기화가 되지 않으면 화면의 Sync 버튼을 누른다(spec.md A8).
 - **US-5 (M4 연습)**: 연습용 PR 병합, `CD_ENABLED` 끄고 켜기(4-6에서 끄고 4-7이 끝나거나 멈출 때 켠다), 수동 실행 승인.
 
@@ -422,7 +423,7 @@ spec.md §6(RR1~RR12)에 수용 위험으로 적었다.
 | `README.md:145-186` | GitOps 흐름, 관리자 초기 설정(네임스페이스, Secret, PSA, AppProject·Application), 스위치(K1, K2의 `automated` 지우기), 되돌리기(R1·R2와 K1 끄기 절차), 비상 절차, 로컬 점검(`check-manifests.sh`), 첫 계정 만들기 | REQ-DEPLOY-021 |
 | `CHANGELOG.md` | manager-docs가 쓴다 | — |
 
-대상 절 밖의 HTTP Basic 설명은 고치지 않는다(spec.md §7). AC-DEPLOY-025는 대상 절의 제목 번호로 범위를 자르므로 제목 번호는 그대로 둔다.
+대상 절 밖의 HTTP Basic 설명은 고치지 않는다(spec.md §7). AC-DEPLOY-025는 대상 절의 제목 번호로 범위를 자르므로 제목 번호는 그대로 둔다. 절마다 담을 내용의 기준은 이 표를 옮긴 spec.md REQ-DEPLOY-021의 "절별 내용"이고, 그 확인 명령은 AC-DEPLOY-025 20~28번이다(대응표는 acceptance.md §3.1).
 
 ## §J 제외 범위
 

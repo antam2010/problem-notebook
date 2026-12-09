@@ -25,7 +25,7 @@ problem-notebook/
 │                               #   (Sites 전용) 설치·빌드·미리보기 스크립트
 ├── test/                       # 테스트 공통 준비: setup.ts(DATABASE_URL 덮기), global-setup.ts(마이그레이션),
 │                               #   db.ts(owner 분리·연결 풀 닫기)
-├── deploy/k3s/                 # 현재 k3s 매니페스트와 deploy.sh (server-mini2로 옮길 대상)
+├── deploy/k3s/                 # k3s 매니페스트(Argo CD가 동기화). deploy.sh는 은퇴했다. Argo CD 객체는 deploy/argocd, 검사 스크립트는 deploy/ci
 ├── worker/index.ts             # (Sites 전용) Cloudflare Worker 진입점. AI 작업 워커가 아니다
 ├── lib/                        # (Sites 전용) 커넥터 연동, UI 키트용 utils.ts
 ├── components/                 # ui/ 61개(쓰지 않는 UI 키트), (Sites 전용) connector-error.tsx
@@ -220,23 +220,25 @@ erDiagram
 
 | 구성 | 내용 | 근거 |
 |---|---|---|
-| `Dockerfile` | `node:24-bookworm-slim` 2단계 빌드. 빌드 단계는 `npm ci` 뒤 `npm run build:node`, 실행 단계는 standalone 출력·정적 파일·`public/`·`drizzle-postgres/`·마이그레이션 스크립트와 `postgres`·`drizzle-orm` 모듈만 복사한다. `USER node`, 포트 3000, 시작 명령은 마이그레이션 후 `node server.js` | `Dockerfile:1-21` |
+| `Dockerfile` | `node:24-bookworm-slim` 2단계 빌드. 빌드 단계는 `npm ci` 뒤 `npm run build:node`, 실행 단계는 standalone 출력·정적 파일·`public/`·`drizzle-postgres/`·마이그레이션 스크립트·첫 계정 생성 스크립트 `scripts/create-user.mjs`와 그것이 쓰는 `lib/password.ts`·`postgres`·`drizzle-orm` 모듈만 복사한다. `USER node`, 포트 3000, 시작 명령은 마이그레이션 후 `node server.js` | `Dockerfile:1-23` |
 | `compose.yaml` | 앱과 `postgres:18-bookworm` 두 서비스. 앱 포트는 `${NOTEBOOK_BIND:-127.0.0.1}:${NOTEBOOK_PORT:-8080}`이다. DB는 이름 있는 볼륨 `postgres_data`를 `/var/lib/postgresql`에 붙인다(2026-12-01 전에는 17 이미지와 `/var/lib/postgresql/data`). 앱은 DB 상태 확인이 통과한 뒤 시작한다 | `compose.yaml:1-35` |
-| `deploy/k3s/deployment.yaml` | 복제본 1개, init 컨테이너 `migrate`, `/api/healthz` 시작·준비 확인과 TCP 생존 확인, 비루트 실행. 이미지 자리는 `example.invalid/problem-notebook:unconfigured` | `deploy/k3s/deployment.yaml:8`, `:25-28`, `:94-111` |
-| `deploy/k3s/service.yaml` | ClusterIP, 포트 80 → 컨테이너 `http` | `deploy/k3s/service.yaml:8-14` |
-| `deploy/k3s/deploy.sh` | 네임스페이스와 이미지 태그를 검사하고 `:latest`를 거부한다. `--render`는 YAML만 출력하고, 적용 시 Secret `problem-notebook`이 있는지 확인한 뒤 롤아웃을 기다린다 | `deploy/k3s/deploy.sh:9-19`, `:28-37` |
+| `deploy/k3s/kustomization.yaml` | kustomize 묶음. 네 매니페스트를 묶고 네임스페이스 `problem-notebook`을 붙인다. 이미지 항목 하나(`newName: ghcr.io/antam2010/problem-notebook`, `newTag`, `digest`)가 원하는 이미지이고, CD 갱신 커밋이 `newTag`·`digest` 두 줄을 바꾼다 | `deploy/k3s/kustomization.yaml` |
+| `deploy/k3s/deployment.yaml` | 복제본 1개, init 컨테이너 `migrate`, `/api/healthz` 시작·준비 확인과 TCP 생존 확인, 비루트 실행, `imagePullSecrets: ghcr-pull`. 이미지 자리 `example.invalid/problem-notebook`은 kustomize 이미지 항목이 바꾼다 | `deploy/k3s/deployment.yaml` |
+| `deploy/k3s/service.yaml` | ClusterIP, 포트 80 → 컨테이너 `http` | `deploy/k3s/service.yaml` |
+| `deploy/k3s/ingress.yaml` | 외부 접속 경로 `notebook.daeho.shop` | `deploy/k3s/ingress.yaml` |
+| `deploy/k3s/smoke-job.yaml` | 확인 Job. Argo CD PostSync 훅으로 동기화 뒤 클러스터 안 상태 확인, 공개 주소 상태 확인, 로그인 화면을 본다 | `deploy/k3s/smoke-job.yaml` |
+| `deploy/argocd/` | Argo CD 객체 `appproject.yaml`(출처·대상·허용 종류의 경계)과 `application.yaml`(이 저장소 `main`의 `deploy/k3s`를 동기화, 자동 동기화 selfHeal 켬·prune 끔·retry 3번). 관리자가 kubectl로 적용하고 Argo CD가 관리하지 않는다 | `deploy/argocd/*.yaml` |
+| `deploy/ci/` | 배포 스크립트와 시험. `check-manifests.sh`(매니페스트·Argo CD 객체·워크플로 검사), `image-exists.sh`(GHCR 태그 존재 확인), `bump-image.sh`(갱신 판정과 갱신 커밋), `test/`(시험) | `deploy/ci/` |
 
-README의 이미지 빌드 절차는 `git archive HEAD | docker build`다(`README.md:108-113`). 2026-12-01부터 커밋이 있어 `HEAD`를 쓸 수 있지만, 이 경로로 이미지를 빌드해 본 적은 없다. Docker 빌드 컨텍스트에서 뺄 파일은 `.dockerignore`가 정하고, CI의 `Docker build` 잡이 빌드 컨텍스트 검사와 함께 이미지를 빌드한다(`.github/workflows/ci.yml:82-110`). 외부 접속 경로는 아직 없고, README는 포트 포워딩으로 접속하는 방법만 안내한다(`README.md:130`, `:133`).
+매니페스트는 이 저장소에 두고 Argo CD가 배포한다(SPEC-DEPLOY-001). `main` 병합 뒤 CI가 성공하면 `.github/workflows/cd.yml`이 이미지를 GHCR에 게시하고 `deploy/k3s/kustomization.yaml`의 이미지 항목을 바꾼 갱신 커밋을 `main`에 남기며, Argo CD가 그 커밋을 동기화한다. 손 배포에 쓰던 `deploy/k3s/deploy.sh`는 은퇴했다. CI의 `deploy-check` 잡이 `deploy/ci/check-manifests.sh`로 매니페스트를 검사한다(`.github/workflows/ci.yml`).
 
 ### 목표
 
-`interview.md:18-19`, `:34`, `:46`의 결정이다. 권장안인 항목은 그 줄에 따로 표시했다.
+`interview.md:18`, `:34`의 결정이다. 권장안인 항목은 그 줄에 따로 표시했다.
 
-- 이 저장소에는 Dockerfile, CI(GitHub Actions), 배포 스크립트만 남긴다. `deploy/k3s/`의 매니페스트는 server-mini2 저장소로 옮기고, 그곳에서 kustomize로 관리한다(dongle 방식).
-- 웹 Deployment와 워커 Deployment를 둔다(`interview.md:34`). 둘은 같은 이미지에서 실행 명령만 다르다(`interview.md:18`). 지금 실행 이미지에는 Next standalone 출력과 마이그레이션 파일만 들어가고(`Dockerfile:12-18`), 별도 워커 진입점은 standalone 출력에 들어가지 않는다. 그래서 운영 배포 SPEC(로드맵 6)에서 워커 진입점과 그 의존성의 빌드 결과를 이미지에 넣는다(`tech.md` §3.7).
+- 웹 Deployment와 워커 Deployment를 둔다(`interview.md:34`). 둘은 같은 이미지에서 실행 명령만 다르다(`interview.md:18`). 지금 실행 이미지에는 Next standalone 출력과 마이그레이션 파일만 들어가고(`Dockerfile:12-18`), 별도 워커 진입점은 standalone 출력에 들어가지 않는다. 그래서 워커를 더하는 작업에서 워커 진입점과 그 의존성의 빌드 결과를 이미지에 넣는다(`tech.md` §3.7).
 - 워커의 `terminationGracePeriodSeconds`를 180초 이상으로 두는 것은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계)이다(`tech.md` §3.7).
-- 이미지는 GHCR에 올리고, self-hosted runner가 배포한다(`interview.md:46`).
-- server-mini2 저장소의 실제 디렉터리 구조와 기존 앱의 매니페스트는 이 PC에서 확인하지 못했다(OI-05).
+- 예전 목표였던 server-mini2 저장소 kustomize와 자체 실행기 배포는 Argo CD GitOps로 대체되었다(`tech.md` §3.9).
 
 ## 6. 시스템 구성도
 

@@ -7,6 +7,7 @@
 > - 0.6.0(2026-12-05): 계획 감사 2회차(review-2)와 교차 확인(crossval-2)의 결함 반영. `bump`의 needs(§3.7)와 `wf-decide` 규칙(§3.8), 게시 잡 단계의 상대적인 순서(§3.7·§3.8), checkout의 자격 증명 표현(§3.7·§3.8·§6.2), 매니페스트와 앱 코드를 함께 바꾼 PR의 두 번 동기화(§4)를 고쳤다.
 > - 0.7.0(2026-12-05): 교차 확인 3회차(crossval-3)의 결함 D29·D27 반영. `decide`의 두 조건 묶음을 이벤트 종류로 나누고(§3.7), `wf-decide`가 그 묶음을 요구하게 하고 `needs` 문맥 문장에 출처를 달았으며(§3.8), 위협 모델의 막는 장치를 고쳤다(§6.1).
 > - 0.8.0(2026-12-05): run 진입 계획 감사(review-4)의 결함 D31·D32·D33 반영. `decide`가 대상 커밋을 어디서 읽는지, 게시 잡이 어느 트리를 빌드하고 `image-exists.sh`를 어디서 읽는지, `decide`·`bump`가 받는 이력의 깊이를 정했다(§3.7·§3.9·§4). 검사 규칙 `wf-source`와 판정에 쓰는 git 명령의 오류 처리를 더했고(§3.8), 확인 Job의 시도별 제한 시간과 간격을 정했다(§3.5).
+> - 0.11.0(2026-12-09): sync 단계 화면 접속 안내 정정. M4 4-2 US-3에서 HTTPS NodePort는 연결이 끊기고 HTTP NodePort가 200을 돌려주었으며, 터널 목적지는 클러스터 노드 주소여야 했다. §8의 화면 행을 고쳤다.
 > - 횟수 표기: "다시 시도 N번"은 첫 시도 뒤의 횟수이고, 합계가 필요한 곳에는 "모두 합쳐"를 함께 적는다(spec.md §2.3).
 
 ## 1. 구조와 데이터 흐름
@@ -395,5 +396,5 @@ PAT, 저장소 비밀값, 클러스터 자격 증명은 GitHub에 없다.
 | 마지막 동기화 결과 | `{.status.operationState.phase} {.status.operationState.retryCount}` |
 | 확인 Job | `kubectl -n problem-notebook get job problem-notebook-smoke`와 그 로그 |
 | 실행 중 이미지 | Pod `status.containerStatuses[].imageID` |
-| 화면 | 사용자가 ssh 터널로 `argocd-server`의 HTTPS NodePort를 연다 |
+| 화면 | 사용자가 ssh 터널로 `argocd-server`의 HTTP NodePort를 연다. 터널 목적지는 접속 지점의 `localhost`가 아니라 클러스터 노드 주소다(M4 4-2에서 확인, plan.md §B.6) |
 | 확인 주기 | Argo CD는 Git을 3분마다 확인한다(문서). 병합에서 배포까지 CI·게시·갱신 시간에 최대 3분이 더해진다 |

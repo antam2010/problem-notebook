@@ -15,6 +15,7 @@
 - 보조 검토 반영(2026-12-05, FO-PLAN-2): 새 문서는 받지 않았다. 동시성 안내의 인용을 오케스트레이터가 2026-12-04에 받은 문장으로 맞췄다(§6.11). 실행하지 않은 kubectl 동작과 Argo CD retry 동작을 전제 A14·A13으로 옮기고(§2.3, §6.5, §6.7, §9), 로그인 방식을 앱 코드로 다시 확인했다(§3).
 - 교차 확인 3회차 반영(2026-12-05, D29·D27): GitHub 이벤트 안내와 문맥 안내를 다시 받아 `workflow_run` 실행의 `GITHUB_REF`와 `needs` 문맥의 범위를 §6.1에 옮겨 적고, 주소를 §10에 더했다. 저장소 기본 브랜치는 읽기 전용 `gh repo view`로 확인했다.
 - run 진입 계획 감사 반영(2026-12-05, D31~D33): GitHub 이벤트·문맥·웹훅 안내, REST API 설명 파일, `actions/checkout`의 `action.yml`, git `merge-base` 안내, Docker 빌드 문서, Kubernetes Job 안내를 받았다. `decide`의 대상 커밋 출처(§6.1), 게시 잡의 빌드 소스(§6.2), 확인 Job의 기한(§6.7), checkout의 이력 깊이와 조상 판정의 종료 코드(§6.11)를 옮겨 적고, 주소를 §10에 더했다.
+- sync 단계 정정(2026-12-09, 0.11.0): 새 문서는 받지 않았다. M4 4-2 US-3에서 관찰한 화면 접속 방식(HTTP NodePort, 터널 목적지는 클러스터 노드 주소)을 §6.8에 옮겨 적었다.
 
 ## §1 조사 범위
 
@@ -289,7 +290,7 @@ dongle은 `v*` 태그로 돌고(`dongle-release.yml:13-15`), 자체 실행기로
 
 ### 6.8 보이기와 알림
 
-- Argo CD 화면은 NodePort(조사:151)라 LAN에서 열리고, 밖에서는 ssh 터널로 본다. 관리자 비밀번호는 사용자만 다루고 오케스트레이터는 읽지도 출력하지도 않는다.
+- Argo CD 화면은 NodePort(조사:151)라 LAN에서 열리고, 밖에서는 ssh 터널로 본다. 터널은 클러스터 노드 주소의 HTTP NodePort를 목적지로 둔다. HTTPS NodePort는 연결이 끊겼고, 접속 지점의 `localhost`를 목적지로 두면 `Connection refused`가 났다(M4 4-2 US-3, progress.md, plan.md §B.6). 관리자 비밀번호는 사용자만 다루고 오케스트레이터는 읽지도 출력하지도 않는다.
 - 배포 결과를 GitHub 커밋 상태로 보내려면 argocd-notifications에 GitHub App이나 PAT가 필요하다. PAT 없음 방침과 부딪히므로 범위 밖에 둔다.
 - Argo CD는 Git을 "every three minutes" 확인한다(웹훅 안내). 웹훅으로 줄이려면 Argo CD를 GitHub에 열어야 해 범위 밖에 둔다.
 

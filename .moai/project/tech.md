@@ -59,8 +59,10 @@
 | 환경 | 용도 | 실행 명령 | DB | 인증 | 양 도우미 |
 |---|---|---|---|---|---|
 | ChatGPT Sites | ChatGPT에서 개발하고 미리보기 | `npm run dev`, `npm run build`(`package.json:10-11`). 일반 환경에서는 vinext CLI를 5173 포트로 띄운다(`scripts/run-framework.mjs:18-22`) | Cloudflare D1 | ChatGPT 인증 헤더(`app/chatgpt-auth.ts:21-40`). 로컬 미리보기는 `sites()` 플러그인이 헤더를 흉내 낸다(`scripts/vite/sites-vite-plugin.ts:32`, `:105-118`) | 규칙 모드만. 요청 안에서 바로 처리한다(`runtime/sites/assistant.ts:17-19`) |
-| 로컬 | PostgreSQL 동작 확인 | `docker compose up --build -d` 또는 `npm run db:migrate` 후 `npm run dev:node`(`README.md:19-27`) | 개발용 PostgreSQL 18 | HTTP Basic | `LITELLM_BASE_URL`·`LITELLM_MODEL`이 있으면 AI, 없으면 규칙 모드(`runtime/node/assistant.ts:35`) |
-| 운영 k3s | 실제 사용자가 접속 | 이미지의 `node server.js`, init 컨테이너가 마이그레이션(`deploy/k3s/deployment.yaml:25-28`, `:49`) | 운영 PostgreSQL(목표: 호스트 18) | 현재 HTTP Basic. 목표는 이메일·비밀번호 로그인(결정, `interview.md:31`). 세션을 PostgreSQL에 두는 방식은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계)이다(§3.6) | 현재 `after()`, 목표 작업 큐와 워커(결정, §3.7) |
+| 로컬 | PostgreSQL 동작 확인 | `docker compose up --build -d` 또는 `npm run db:migrate` 후 `npm run dev:node`(`README.md:19-27`) | 개발용 PostgreSQL 18 | 이메일·비밀번호 로그인과 세션 쿠키(`runtime/node/auth.ts`, `runtime/node/session.ts`) | `LITELLM_BASE_URL`·`LITELLM_MODEL`이 있으면 AI, 없으면 규칙 모드(`runtime/node/assistant.ts:35`) |
+| 운영 k3s | 실제 사용자가 접속 | 이미지의 `node server.js`, init 컨테이너가 마이그레이션(`deploy/k3s/deployment.yaml:32-35`, `:56`) | 운영 PostgreSQL(목표: 호스트 18) | 로컬과 같은 이메일·비밀번호 로그인과 세션 쿠키다. 세션 토큰은 SHA-256 값만 PostgreSQL에 둔다(`runtime/node/auth.ts`, §3.6) | 현재 `after()`, 목표 작업 큐와 워커(결정, §3.7) |
+
+로컬과 운영의 예전 단일 계정 방식과 그 환경 변수(`NOTEBOOK_USER`·`NOTEBOOK_PASSWORD`)는 이메일·비밀번호 로그인으로 대체되어 쓰지 않는다.
 
 런타임은 실행 중의 환경 변수가 아니라 **빌드 도구**가 고른다. `next build`는 `@notebook-runtime/*` 별칭을 따라 `runtime/node/`를 묶고, Sites 빌드는 Vite 플러그인이 같은 별칭의 대상을 `runtime/sites/`로 바꾼다(`structure.md` §3). 세 환경의 데이터는 서로 동기화되지 않는다(`README.md:11`, `problem-notebook-spec.md` §5).
 
@@ -148,13 +150,12 @@
 - **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계): 확인 간격의 구체 값과 진행 상태를 읽어 올 API는 이 SPEC에서 정한다. "진행 중 작업 확인 → 완료 시 알림" 로직을 한곳에 모아 나중에 이 부분만 SSE로 바꿀 수 있게 한다. 알림은 지금 화면 사이의 갱신 신호로 쓰는 `window` 사용자 정의 이벤트(`assistant-updated`, `assistant-committed`, `app/study-assistant.tsx:69`, `:183`, `app/notebook.tsx:145`)에 붙인다.
 - **근거**: 개인 프로젝트 규모에서는 폴링이 가장 단순하고, 진행 중일 때만 확인하면 부하도 작다.
 
-### 3.9 @NAV:DEC-DEPLOY-SERVER-MINI2 — server-mini2 기반 k3s 배포
+### 3.9 @NAV:DEC-DEPLOY-ARGOCD-GITOPS — Argo CD GitOps 기반 k3s 배포
 
-- **상태**: 결정(`interview.md:19`, `:34`, `:46`). dongle 방식의 세부는 아래 권장안이다.
-- **결정**: k3s 매니페스트·Ingress·Secret은 server-mini2 저장소에서 kustomize로 관리하고(dongle 방식), 이 저장소에는 Dockerfile·CI·배포 스크립트만 둔다. 요청 경로는 Cloudflare → 호스트 nginx → k3s Traefik → Pod다. 이미지는 GHCR에 올리고 GitHub Actions self-hosted runner로 배포한다.
-- **권장안** (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계): 아래 dongle 방식의 세부를 그대로 따른다. 세부 내용도 server-mini2 저장소를 확인하기 전이라 추정이다. 매니페스트 위치 `k8s/apps/<app>/overlays/prod`, 이미지 태그 `vX.Y.Z`와 `sha-<commit>`(latest 금지), `v*` 태그로 도는 `release.yml`과 self-hosted runner의 `deploy.yml`, 호스트의 env 파일로 직접 만드는 Secret, Cloudflare 프록시와 Full(strict) 모드의 Origin 인증서, restic 일일 백업(R2·SFTP), Loki·Grafana·Alloy 로그 수집. 현재 `deploy.sh`가 `:latest`를 거부하는 규칙(`deploy/k3s/deploy.sh:15-19`)도 새 배포 경로에서 지킨다.
-- **근거**: 같은 호스트에서 운영하는 다른 앱과 배포·운영 방식을 맞춘다.
-- **결과**: 운영 배포 SPEC은 server-mini2 저장소 확보(OI-05)와 서비스 주소(OI-04)가 정해진 뒤에 시작한다.
+- **상태**: 결정(SPEC-DEPLOY-001 사용자 결정 U2·U3·U6·U7). 2026-12-09부터 운영이 이 방식으로 돈다(SPEC-DEPLOY-001 `progress.md` §E.2 M4).
+- **결정**: 클러스터에 이미 설치된 Argo CD가 이 저장소 `main`의 `deploy/k3s`(kustomize)를 끌어와 `problem-notebook` 네임스페이스에 동기화한다(`deploy/argocd/application.yaml`). 게시는 GitHub 호스티드 워크플로 `cd.yml`이 한다. `main`에 병합된 커밋의 CI가 성공하면 이미지를 GHCR `ghcr.io/antam2010/problem-notebook`에 `sha-<40자리>` 태그로 올리고, 이미지 반영은 `deploy/k3s/kustomization.yaml`의 이미지 항목(`newTag`·`digest`)을 바꾼 갱신 커밋을 `main`에 남기는 방식이다. 자체 실행기는 두지 않고, GitHub에는 클러스터 자격 증명이 없다.
+- **근거**: 저장소가 공개라 자체 실행기를 쓰지 않는다(SPEC-DEPLOY-001 research.md §4.1). 이미 설치된 Argo CD를 쓰면 클러스터 쪽 자격 증명이 GitHub로 나가지 않는다.
+- **대체된 결정(기록)**: 이전 결정 `DEC-DEPLOY-SERVER-MINI2`는 "k3s 매니페스트·Ingress·Secret을 server-mini2 저장소에서 kustomize로 관리하고(dongle 방식), 이미지는 GHCR에 올리고 GitHub Actions self-hosted runner로 배포하며, `v*` 태그로 도는 `release.yml`로 출시한다"였다(`interview.md:19`, `:34`, `:46`). 이 결정은 위의 Argo CD GitOps로 대체되었다. 매니페스트는 이 저장소에 두고, 자체 실행기 대신 Argo CD가 끌어오며, `v*` 태그 출시 대신 병합마다 배포한다. `deploy/k3s/deploy.sh`는 은퇴했다.
 
 ### 3.10 @NAV:DEC-TEST-STRATEGY — 테스트 전략
 
@@ -175,8 +176,6 @@
 | 이름 | 쓰는 곳 | 현재 동작 |
 |---|---|---|
 | `DATABASE_URL` | 앱(`db/postgres/index.ts:9-10`), 마이그레이션(`scripts/migrate-postgres.mjs:5`) | 필수. 앱은 첫 DB 접근 때 오류를 내고, 마이그레이션 스크립트는 시작하자마자 멈춘다 |
-| `NOTEBOOK_USER` | HTTP Basic 사용자 이름(`runtime/node/auth.ts:9`) | 선택, 기본값 `notebook`. 로그인·세션 SPEC 이후 쓰지 않게 된다 |
-| `NOTEBOOK_PASSWORD` | HTTP Basic 비밀번호(`runtime/node/auth.ts:5-6`) | 없으면 모든 보호 대상 요청이 401이다 |
 | `POSTGRES_PASSWORD` | 로컬 compose의 DB(`compose.yaml:24`) | 로컬 전용 |
 | `NOTEBOOK_BIND`, `NOTEBOOK_PORT` | 로컬 compose의 앱 포트(`compose.yaml:13`) | 기본 `127.0.0.1:8080`. 이 개발 PC에서는 8080을 다른 컨테이너가 이미 쓰고 있다(2026-11-30 확인) |
 | `LITELLM_BASE_URL`, `LITELLM_MODEL` | 양 도우미(`runtime/node/assistant.ts:26-27`) | 둘 다 있어야 AI 모드다(`runtime/node/assistant.ts:73`) |
@@ -205,9 +204,9 @@
 
 ### 마이그레이션 실행 방식
 
-- **현재**: init 컨테이너 `migrate`가 `node scripts/migrate-postgres.mjs`를 실행한다(`deploy/k3s/deployment.yaml:25-28`). 스크립트는 `pg_advisory_lock(347611929, 1)`을 잡은 뒤 `drizzle-postgres/`를 적용하므로(`scripts/migrate-postgres.mjs:9-10`), Pod 여러 개가 동시에 떠도 마이그레이션은 하나씩 돈다. compose나 `docker run`으로 띄우면 Dockerfile 시작 명령이 같은 스크립트를 먼저 실행한다(`Dockerfile:21`).
-- **dongle**: 롤아웃 전에 마이그레이션을 따로 실행한다(k8s Job으로 추정).
-- **선택 시점**: 운영 배포 SPEC에서 정한다. 워커 Deployment가 생기면 init 컨테이너 방식은 웹·워커 각 Pod가 시작할 때마다 마이그레이션을 확인하게 된다는 점을 함께 따진다.
+- **현재**: init 컨테이너 `migrate`가 `node scripts/migrate-postgres.mjs`를 실행한다(`deploy/k3s/deployment.yaml:32-35`). 스크립트는 `pg_advisory_lock(347611929, 1)`을 잡은 뒤 `drizzle-postgres/`를 적용하므로(`scripts/migrate-postgres.mjs:9-10`), Pod 여러 개가 동시에 떠도 마이그레이션은 하나씩 돈다. compose나 `docker run`으로 띄우면 Dockerfile 시작 명령이 같은 스크립트를 먼저 실행한다(`Dockerfile:21`).
+- **운영**: 운영 배포(SPEC-DEPLOY-001)도 init 컨테이너(초기화 컨테이너) 방식을 그대로 쓴다. Argo CD 동기화로 새 Pod가 뜰 때마다 `migrate`가 먼저 돈다.
+- **남은 검토**: 워커 Deployment가 생기면 init 컨테이너 방식은 웹·워커 각 Pod가 시작할 때마다 마이그레이션을 확인하게 된다는 점을 그때 함께 따진다.
 
 ## 5. 보안 기준
 
@@ -215,9 +214,9 @@
 
 | 항목 | 현재 | 목표 | 목표의 출처 |
 |---|---|---|---|
-| 인증 | 단일 계정 HTTP Basic. SHA-256 다이제스트를 `timingSafeEqual`로 비교한다(`runtime/node/auth.ts:10-11`). 로그아웃할 방법이 없다 | 이메일·비밀번호 가입과 로그인 | 결정(`interview.md:31`, `:53`) |
-| 비밀번호 저장·세션 | 없음 | Argon2id 해시, PostgreSQL 세션 표, httpOnly·Secure·SameSite 쿠키, 토큰 다이제스트만 저장, 비밀번호 변경 시 전체 폐기(§3.6) | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
-| 사용자 구분 | 모든 요청의 사용자가 `"owner"` 하나다(`runtime/node/auth.ts:16`) | 로그인한 회원의 사용자 ID | 결정(`interview.md:31`) |
+| 인증 | 이메일·비밀번호 로그인과 세션 쿠키. 세션 토큰은 SHA-256 값만 DB에 둔다(`runtime/node/auth.ts`, `runtime/node/session.ts`) | 이메일·비밀번호 가입과 로그인 | 결정(`interview.md:31`, `:53`) |
+| 비밀번호 저장·세션 | Argon2id 해시(`lib/password.ts:3`, `:25-28`), PostgreSQL 세션 표에 토큰의 SHA-256 값만 저장(`runtime/node/auth.ts:9`, `:13`), `HttpOnly`·`Secure`·`SameSite=Lax` 쿠키(`runtime/node/cookie.ts:6`). 비밀번호 변경 시 전체 폐기는 확인하지 않았다 | Argon2id 해시, PostgreSQL 세션 표, httpOnly·Secure·SameSite 쿠키, 토큰 다이제스트만 저장, 비밀번호 변경 시 전체 폐기(§3.6) | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
+| 사용자 구분 | 세션에서 찾은 로그인 계정의 `userId`(`runtime/node/auth.ts:24-32`). 노트는 `owner = userId` 조건으로 나뉜다(`runtime/node/notes.ts:27`) | 로그인한 회원의 사용자 ID | 결정(`interview.md:31`) |
 | CSRF | 쓰기 요청의 `Content-Type: application/json` 검사뿐이다(`runtime/http.ts:6`). Origin 확인이 없다 | Origin 허용 목록 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
 | 횟수 제한 | 없음 | 로그인 시도, 메일 발송, AI 사용량(정책은 OI-01) | 결정(`interview.md:24`, `:31`). 로그인 시도를 이메일별로 세는 방식은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
 | 계정 열거 방지 | 해당 없음 | 일반화된 오류 문구, 없는 이메일에도 더미 검증 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
@@ -225,8 +224,8 @@
 | 응답 캐시 | API 응답은 `private, no-store`(`runtime/http.ts:2`) | 유지 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
 | 입력 검증 | zod 스키마와 본문 길이 상한(`structure.md` §2) | 유지. 새 API도 같은 방식 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계) |
 | AI 출력 | 모델 응답을 zod로 다시 검증하고(`runtime/node/assistant.ts:56-61`, `runtime/assistant-service.ts:30`), 원문을 데이터로 다루라고 지시한다(`runtime/node/assistant.ts:43`). 결과는 초안으로만 저장한다 | 결과는 초안으로만 저장한다. 응답 재검증과 데이터 취급 지시는 유지한다 | 초안 저장은 결정(`interview.md:37`, `:59`). 재검증·지시 유지는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 4 AI 작업 큐 SPEC 계획 단계) |
-| 비밀 값 | `.env*`는 git과 이미지에서 제외된다(`.gitignore:31`, `.dockerignore:14`). Docker 빌드 컨텍스트는 어느 깊이에 있든 `.env*`, `.dev.vars*`, `*.pem`을 뺀다(`.dockerignore:18-20`) | Secret은 server-mini2에서 관리한다(§3.9) | 결정(`interview.md:19`). 깊이와 관계없이 빼는 규칙은 SPEC-INFRA-001 결정(REQ-INFRA-013) |
-| CI 권한 | 저장소 읽기 권한(`contents: read`)만 쓰고, 비밀값과 레지스트리 로그인은 쓰지 않는다. 테스트용 서비스 DB의 비밀번호는 그 일회용 컨테이너에만 쓰는 값이다(`.github/workflows/ci.yml:22-23`, `:31-38`) | 유지. 배포 워크플로의 권한은 로드맵 6에서 정한다 | SPEC-INFRA-001 결정(REQ-INFRA-011) |
+| 비밀 값 | `.env*`는 git과 이미지에서 제외된다(`.gitignore:31`, `.dockerignore:14`). Docker 빌드 컨텍스트는 어느 깊이에 있든 `.env*`, `.dev.vars*`, `*.pem`을 뺀다(`.dockerignore:18-20`) | Secret은 관리자가 클러스터에서 만들고 Git과 Argo CD는 다루지 않는다(§3.9) | SPEC-DEPLOY-001 결정. 깊이와 관계없이 빼는 규칙은 SPEC-INFRA-001 결정(REQ-INFRA-013) |
+| CI 권한 | 저장소 읽기 권한(`contents: read`)만 쓰고, 비밀값과 레지스트리 로그인은 쓰지 않는다. 테스트용 서비스 DB의 비밀번호는 그 일회용 컨테이너에만 쓰는 값이다(`.github/workflows/ci.yml:22-23`, `:31-38`) | `ci.yml`은 유지. CD 워크플로 `cd.yml`은 잡별로 권한을 준다: 최상위 `permissions: {}`, `decide`는 `contents: read`, 게시 잡 `publish`는 `contents: read`와 `packages: write`, 갱신 잡 `bump`는 `contents: write`. 자격 증명은 `GITHUB_TOKEN`뿐이다(`.github/workflows/cd.yml`) | SPEC-INFRA-001 결정(REQ-INFRA-011), SPEC-DEPLOY-001 REQ-DEPLOY-015 |
 | 컨테이너 | 비루트 실행, 권한 제거(§4) | 유지 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
 | Sites | ChatGPT 플랫폼이 붙이는 `oai-authenticated-user-*` 헤더를 믿는다(`app/chatgpt-auth.ts:11-25`) | 유지(Sites 전용) | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 2 로그인·세션 SPEC 계획 단계), §3.6 |
 | 로그 노출 | 도우미 오류는 오류 이름만 남긴다(`runtime/assistant-service.ts:34`, `:100`) | 유지. 요청 본문·쿠키·토큰은 남기지 않는다 | 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
@@ -252,9 +251,10 @@
 
 ### 현재
 
-- GitHub Actions 워크플로는 CI `ci.yml`과 라벨 동기화 `label-sync.yml` 두 개다(`.github/workflows/`). `ci.yml`은 `main` push, pull request, 수동 실행 때 돈다(`:16-20`). `Verify` 잡은 `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage`(PostgreSQL 18 서비스 컨테이너) → `npm run build:node` → `npm run build`를 차례로 실행한다(`:26-80`). `Docker build` 잡은 이미지를 빌드한 뒤, 빌드 컨텍스트에서 뺀 파일이 들어오지 않았고 `next build`에 필요한 파일은 남았는지 검사한다(`:82-110`). 이미지는 레지스트리에 올리지 않는다. 첫 실행(2026-12-01, `baa27a0`)에서 두 잡이 모두 성공했다. 릴리스·배포 워크플로는 아직 없다.
-- 운영 이미지는 손으로 빌드한다. README의 `git archive HEAD | docker build` 절차(`README.md:108-113`)는 2026-12-01부터 커밋이 있어 쓸 수 있지만, 이 경로로 빌드해 본 적은 없다.
-- 배포는 `deploy/k3s/deploy.sh`를 손으로 실행한다(`README.md:115-131`).
+- GitHub Actions 워크플로는 CI `ci.yml`, CD `cd.yml`, 라벨 동기화 `label-sync.yml` 세 개다(`.github/workflows/`). `cd.yml`은 아래 둘째 항목에 적었다. `ci.yml`은 `main` push, pull request, 수동 실행 때 돈다(`:16-20`). `Verify` 잡은 `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage`(PostgreSQL 18 서비스 컨테이너) → `npm run build:node` → `npm run build`를 차례로 실행한다(`:26-80`). `Docker build` 잡은 이미지를 빌드한 뒤, 빌드 컨텍스트에서 뺀 파일이 들어오지 않았고 `next build`에 필요한 파일은 남았는지 검사한다(`:82-110`). `ci.yml`은 이미지를 레지스트리에 올리지 않는다(게시는 `cd.yml`이 한다). 첫 실행(2026-12-01, `baa27a0`)에서 두 잡이 모두 성공했다. `ci.yml`에는 매니페스트·Argo CD 객체·워크플로를 `deploy/ci/check-manifests.sh`로 검사하는 `deploy-check` 잡도 있다.
+- CD 워크플로 `cd.yml`(SPEC-DEPLOY-001)은 `main` push의 CI가 성공하면 이미지를 GHCR에 게시하고 `deploy/k3s/kustomization.yaml`의 이미지 항목을 바꾼 갱신 커밋을 `main`에 남긴다. 수동 실행(`workflow_dispatch`, 입력 `commit`)으로 특정 코드 커밋을 고정할 수도 있다.
+- 클러스터의 Argo CD가 `main`의 `deploy/k3s`를 자동 동기화한다(selfHeal 켬, prune 끔, retry 3번). 그래서 `main` 병합이 곧 운영 배포다. 동기화 뒤에는 PostSync 확인 Job(`deploy/k3s/smoke-job.yaml`)이 상태 확인 경로를 본다.
+- 이전에는 손으로 빌드해 `deploy/k3s/deploy.sh`로 배포했다. 이 손 배포 방식은 Argo CD GitOps로 대체되었고 `deploy.sh`는 은퇴했다. 지금 절차는 README의 "미니서버 k3s 배포" 절에 있다.
 - 로컬 git 훅: `.git/hooks/`에 `.git_hooks/`와 같은 파일이 설치되어 있다(`structure.md` §7). pre-commit은 스테이징한 Go 파일이 있을 때 gofmt·go vet을 돌리고(이 저장소에는 Go 파일이 없다), `moai`가 PATH에 있으면 `moai gate`를 돌린다(`.git/hooks/pre-commit:12-71`). 우회 변수는 `SKIP_MOAI_PRECOMMIT=1`이다(`:3`, `:7`). pre-push(`.git/hooks/pre-push`)는 `Makefile`이 있을 때만 `make ci-local`을 돌리는데 `Makefile`이 없어 건너뛴다(`:24-37`). 그다음 `moai`가 PATH에 있으면 푸시할 커밋의 제목을 `moai hook pre-push`로 검사한다(`:53-76`). 훅 주석에 따르면 이 검사는 커밋 규칙 설정의 `enforce_on_push`가 켜져 있을 때만 막는데(`:55-56`), 지금 값은 `false`다(`.moai/config/sections/git-convention.yaml:23`). `moai hook pre-push`는 실행해 보지 않았다. pre-commit의 `moai gate`는 2026-12-01에 실행해 보았다. 이 판(moai-adk 3.1.2)은 `npx eslint .`과 `npm test -- --passWithNoTests`를 실행했고 `tsc`는 실행하지 않았다. 설정에 켜져 있는 ast-grep 단계(`.moai/config/sections/gate.yaml:24-25`의 `ast_grep_gate.enabled: true`)가 돌았는지는 확인하지 못했다. 그래서 타입 검사는 `npm run typecheck`와 CI가 맡고, 게이트의 `eslint .`에는 경고 상한이 걸리지 않는다(SPEC-INFRA-001 `progress.md` §E.2 M4).
 
 ### 목표
@@ -262,8 +262,8 @@
 | 단계 | 시점 | 내용 | 출처 |
 |---|---|---|---|
 | CI | push(`main`), pull request, 수동 실행 | 2026-12-01에 구현했다(위 "현재"). 타입 검사는 `npx tsc --noEmit` 대신 `npm run typecheck`로 한다. 남은 목표는 새 코드 커버리지가 85% 미만이면 CI를 실패시키는 게이트다 | 결정(`interview.md:23`, `:44`). 85% 게이트는 로드맵 2부터 켠다(SPEC-INFRA-001 사용자 결정 U3). 전제는 비교 기준이 될 git 이력과, 그 기준을 CI에서 가져올 checkout 깊이(`fetch-depth`를 1보다 크게)다 |
-| Release | `v*` 태그 | 이미지를 빌드해 GHCR에 올린다. 태그는 `vX.Y.Z`와 `sha-<commit>`이고 `latest`는 쓰지 않는다(§3.9) | GHCR은 결정(`interview.md:34`). 태그 규칙과 `v*` 태그 실행은 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
-| Deploy | Release 뒤 | server-mini2의 self-hosted runner가 kustomize 오버레이를 적용하고 롤아웃을 확인한다. 오버레이는 server-mini2 저장소에 있다 | self-hosted runner와 kustomize는 결정(`interview.md:19`, `:46`). 롤아웃 확인 절차는 권장안 (출처: 2026-11-30 분석 보고, 확정 시점: 로드맵 6 운영 배포 SPEC 계획 단계) |
+| Release | `main` 병합 뒤 CI 성공 | `cd.yml`이 이미지를 GHCR에 게시한다. 태그는 `sha-<40자리 커밋>` 하나이고 `latest`는 쓰지 않는다. 이미 있는 태그는 다시 쓴다 | SPEC-DEPLOY-001 결정(U2, U4) |
+| Deploy | 게시 뒤 | 원하는 이미지를 `deploy/k3s/kustomization.yaml`에 기록한 갱신 커밋을 `main`에 남기고, Argo CD가 그 커밋을 동기화한다. PostSync 확인 Job이 동기화 뒤 상태를 본다 | SPEC-DEPLOY-001 결정(U6, U7, U10) |
 
 ## 8. 테스트·품질 기준
 
