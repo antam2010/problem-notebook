@@ -102,7 +102,7 @@ spec:
             - name: SMOKE_CLUSTER_HEALTH_URL
               value: http://problem-notebook/api/healthz
             - name: SMOKE_PUBLIC_HEALTH_URL
-              value: https://notebook.daeho.shop/api/healthz
+              value: https://notebook.daeho.shop/api/healthz-drill-missing
             - name: SMOKE_LOGIN_URL
               value: https://notebook.daeho.shop/login
           # 같은 이미지의 짧은 Node 작업이라 migrate init 컨테이너와 같은 값을 쓴다(로컬 측정 최대 RSS 약 84MiB).
