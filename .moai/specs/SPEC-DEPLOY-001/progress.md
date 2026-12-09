@@ -756,6 +756,75 @@ M3의 열네 번 시험을 대신하지 않는다. 만든 코드가 뜻대로 �
 - 이 문서에 적힌 커밋 번호는 로컬 브랜치 `worktree-deploy-cd`의 것이고 원격에는 없다.
 - 남긴 것: 이미 `origin/main`에 있는 홈 경로 두 곳(`.claude/settings.json`, `.moai/project/structure.md`).
 
+### M4 4-1 첫 시도: 존재 확인 403 (오케스트레이터 기록, 2026-12-08, 세션 3a241151)
+
+- 사용자 승인 뒤 `CD_ENABLED=true`를 만들고(다시 읽어 `true`) PR #10을 병합 커밋 방식으로 합쳤다. M=`39670f4833501d1f895b89b9e69b472be90e10ac`(부모 `3778d1a`, `5e9a483`). US-1은 사용자가 화면에서 Write를 확인했다고 답했다.
+- M의 CI(실행 48030353917)는 성공했다. CD(실행 48031588947, 시도 1)는 `Decide` 성공, `Publish`의 `Check image` 실패(`image-exists: error 매니페스트 확인 실패 http=403`), 빌드·푸시와 `Bump`는 건너뜀. 토큰 발급 단계는 통과했다.
+- 패키지 조회(`gh api users/antam2010/packages/container/problem-notebook`): `visibility: private`, `repository: null`. Actions 접근 목록은 이 응답에 없어 확인하지 못했다.
+- A12: CD 실행이 검증 오류 없이 만들어졌다. A11: 아직 확인하지 못했다(404를 기대했고 403이 왔다). 원인은 패키지 Actions 접근 미적용(가설)이거나 A11 전제 오류다.
+- 증거: `.moai/state/verify/3a241151/m4-4-1/`(추적 안 함). 서버 작업은 하지 않았다.
+- 시도 2(2026-12-09): 사용자가 Actions 접근을 추가·수정했다고 답한 뒤 실패 작업만 다시 돌렸다. 같은 단계에서 같은 `http=403`으로 실패했다. 패키지 조회 값은 시도 1 때와 같다.
+- 원인 가르기(사용자 허용 뒤): 같은 `image-exists.sh`를 PC의 `gh` 로그인 토큰으로 같은 태그에 한 번 실행해 `http=404 exists=false`를 받았다. CD `Publish` 잡의 토큰 권한은 로그에 `Packages: write`로 찍혔다. 따라서 워크플로와 스크립트가 아니라 패키지의 Actions 접근에 이 저장소가 없다고 판단한다(추정: 두 토큰은 종류가 달라 A11은 `GITHUB_TOKEN`으로 아직 확인하지 않았다). 접근 목록을 직접 읽는 방법은 찾지 못했다.
+- 시도 3(2026-12-09, 사용자가 저장소를 추가한 뒤): `Check image`가 `http=404 exists=false`(A11 확인), `Build image` 성공, `Push image`는 `permission_denied: write_package`로 실패. 읽기는 되고 쓰기가 거절되므로 추가한 저장소의 Role이 Write가 아닌 것으로 본다(추정).
+
+### M4 4-1 완료 (오케스트레이터 기록, 2026-12-09, 세션 3a241151)
+
+- 사용자가 Role을 Write로 바꾼 뒤 실패 작업만 다시 돌렸다. CD 실행 48031588947 시도 4가 `Decide`·`Publish`·`Bump` 모두 성공했다. 시도 3의 추정(Role)은 이 결과로 맞았다.
+- AC-DEPLOY-001(2단계): CD 실행은 하나(`event=workflow_run`, `headSha`=M, 결론 `success`). 게시 줄 `sha-<M>`과 digest `sha256:bad5193222f267c1d7cfb55f88a7914c48f76af1e9860392298f4eb72ca4d695`. 갱신 커밋의 digest와 같다.
+- AC-DEPLOY-003(2단계 첫 실행 부분): `http=404 exists=false`, 빌드·푸시 실행, 새 태그는 `sha-<M>` 하나(태그 없는 버전 둘이 함께 생김). 라벨 `source`·`revision` 일치. M2 수동 실행 부분은 4-6.
+- AC-DEPLOY-004: B=`c428853026d47f0b051541a8e42b9705da82afbd`, 작성자 `github-actions[bot]`, 부모 M, 바뀐 것은 `deploy/k3s/kustomization.yaml`의 `newTag`·`digest` 두 줄(이전 `f3caf2b`), 메시지에 M과 digest.
+- AC-DEPLOY-007(2단계): `gh run list --commit <B>` 결과 `[]`.
+- A11·A12 확인. 옛 7자리 `f3caf2b` 풀기와 buildx `Digest:` 줄 읽기(M2의 잔여 위험)도 실제 실행에서 통과했다.
+- US-1에서 걸린 점: 저장소를 추가한 것만으로는 부족하고 Role을 Write로 바꿔야 했다. sync의 배포 문서에 이 한 줄을 넣는다.
+- 이 기록은 로컬 `worktree-deploy-cd`에만 있다. 원격에 올릴 때는 병합된 `main`에서 새 브랜치를 만들어 옮긴다.
+
+### M4 4-2 AS-4 적용 (오케스트레이터 기록, 2026-12-09, 세션 3a241151)
+
+- 사용자 승인 뒤 `deploy/argocd/appproject.yaml`·`application.yaml`(병합된 `main`과 같은 내용)을 서버 dry-run 뒤 `kubectl apply`했다. 둘 다 `created`, 종료 코드 0. 접속 경로는 AS-3과 같다.
+- 적용 전: `repository` Secret 이름 `repo-server-mini2` 하나, `repo-creds` 0줄(A4 ①). AppProject `default`, Application `card`뿐. Deployment rollout revision 9, ready 1, 이미지 `f3caf2b`, Pod 1개 재시작 0. PSA 라벨 `restricted`.
+- AC-DEPLOY-011(2단계): spec 여섯 값이 기대와 같고, 두 객체의 추적 표지가 비어 있다. `syncPolicy` 없음.
+- AC-DEPLOY-019(2단계): AppProject의 `sourceRepos`·`destinations`·클러스터 허용/거부·네임스페이스 허용 네 종류가 기대와 같다. PSA·특권 Pod 거절은 AS-3 기록.
+- AC-DEPLOY-018 / A4 ②: 동기화 상태 `OutOfSync`(`Unknown` 아님), 조건 없음, 리비전 B(`c428853`). Secret 이름 목록은 적용 전과 같다. **남음: 사용자의 화면 저장소 목록 확인(US-3).**
+- 관찰(A10, 4-3에서 판정): `.status.resources`는 Service·Deployment·Ingress 셋이고 모두 `OutOfSync`, 확인 Job은 목록에 없다. health `Healthy`, operation 없음.
+- 적용 뒤 워크로드: rollout 9, ready 1, `f3caf2b`, Pod uid 같음, 재시작 0.
+- 증거: `.moai/state/verify/3a241151/m4-4-2/`(`pre.txt`, `post.txt`, 추적 안 함).
+- US-3 화면 열기에서 드러난 문서 오류(sync에서 고침): plan.md의 화면 접속 안내가 실제와 달랐다. 실제 접속 방식은 공개 저장소에 적지 않는다.
+- US-3(2026-12-09): 사용자가 Argo CD 화면의 Settings → Repositories에 `https://github.com/antam2010/problem-notebook.git` 항목이 **없다**고 확인했다. 비밀번호는 사용자만 다뤘다. AC-DEPLOY-018의 4-2 몫이 모두 찼다(전후 비교는 4-8, `Synced` 조건은 4-4). **4-2 완료.**
+
+### M4 4-3 동기화 전 확인 (AS-5, 오케스트레이터 기록, 2026-12-09, 세션 3a241151)
+
+- 사용자 승인 범위: 읽기와 Service 라벨 연습(바꾼 뒤 복구). 증거 폴더 `.moai/state/verify/3a241151/m4-4-3/`(추적 안 함).
+- 상태 저장(10:19:31 +09:00, 수동 동기화 전): `OutOfSync`, 리비전 B(`c428853`), `syncPolicy` 없음. 리소스는 Service·Deployment·Ingress 셋 모두 `OutOfSync`. Deployment revision 9, 이미지 `f3caf2b`. Application 생성 `2026-12-09T01:12:14Z`는 M 커밋 `2026-12-08T09:31:50Z`보다 뒤다.
+- A10: 확인 Job은 `.status.resources`에 없고 서버에도 없다(`NotFound`).
+- AC-DEPLOY-020 기록(값은 읽지 않음): `ghcr-pull` uid `b903da08-d607-4330-9782-b16d41de4ad4` rv `1018998`, `problem-notebook` uid `2a426ed4-db26-48e6-93c6-c23b2d6ec7c2` rv `1027090`, 둘 다 추적 표지 없음.
+- AC-DEPLOY-010 재대조(B 렌더 `git archive` → `kubectl kustomize`): `kubectl diff` 종료 코드 1, 객체 둘(Deployment, 확인 Job). `generation`·last-applied를 뺀 Deployment의 바뀐 줄은 `image:` 두 쌍(`f3caf2b` → `sha-39670f4…@sha256:bad51932…`)뿐, Job은 `+144`·`-0`. Service·Ingress 차이 없음. 렌더의 `imagePullSecrets`는 `ghcr-pull` 두 곳.
+- A2 재대조(`live.yaml`, 연습 전): `managedFields` 항목 5개, `kubectl-client-side-apply`·`status`가 아닌 관리자 0개.
+- AC-DEPLOY-015(K2 연습, `k2-drill.sh`/`.out`): 10:19:55에 Service `metadata.labels`의 `app.kubernetes.io/name`을 `drill`로 바꾸고 10:24:00(4분 5초 뒤)에도 `drill`, 앱 `OutOfSync`·자동 동기화 없음·operation 없음. 곧바로 `problem-notebook`으로 복구. selector는 내내 그대로, Deployment revision 9·ready 1, Pod uid 같음, 재시작 0. **PASS.**
+- 남은 흔적: Service의 `managedFields`에 `kubectl-label` 관리자가 생겼다. 가진 값은 렌더와 같다. 다음 A2 대조에서는 이 항목이 `same`으로 나와야 한다.
+- AC-DEPLOY-016 화면 diff(사용자가 화면 캡처를 보냄, 연습 복구 뒤): Service는 `argocd.argoproj.io/tracking-id` 한 줄 추가뿐이다. Deployment는 `tracking-id` 추가와 `image:` 두 줄. Ingress는 캡처에 보이는 윗부분이 `tracking-id` 추가이고 아래는 잘려 있었다(아래 확인 답 참고).
+- 첫 배포에 실리는 것: `f3caf2b`..M 사이 병합 PR #2~#7·#10. 앱 코드 30개 파일이 바뀌었고, 마이그레이션·스키마·SQL 이름의 파일 변경은 0건이다(`git diff --name-status`). Deployment는 replicas 1에 `strategy` 지정이 없어 기본 RollingUpdate다.
+- 사용자 확인: Ingress를 끝까지 내려도 `tracking-id` 말고 바뀐 줄이 없다. **4-3 완료.** 이어서 4-4(오케스트레이터가 동기화, 실패 시 `rollout undo` 포함)를 승인받았다.
+
+### M4 4-4 첫 감독 동기화 (AS-6·AS-7, 오케스트레이터 기록, 2026-12-09, 세션 3a241151)
+
+- 방법(AS-6 확인): `kubectl patch --type merge`로 `operation.sync`(`revision`=B, `syncStrategy.hook`)를 걸었다. Argo CD 문서 `user-guide/sync-kubectl.md`(v3.6 계열)의 방식이고 v3.6.3에서 동작했다. 화면 버튼(US-4)은 필요 없었다. 스크립트와 출력은 `.moai/state/verify/3a241151/m4-4-4/`.
+- 시각(+09:00): 직전 상태 저장 10:31:13(`OutOfSync`, B, `syncPolicy` 없음) → 같은 초에 동기화 → 10:31:49 `Succeeded`.
+- AC-DEPLOY-022 **PASS**: `Synced Healthy c428853… Succeeded`. 확인 Job `succeeded=1`, 로그 세 줄 `cluster-health`·`public-health`·`login-page` 모두 ok(`login-page`는 두 번째 시도). Pod `imageID` digest `sha256:bad51932…`가 B의 이미지 항목과 같다. PC의 `curl`은 `ok 200`.
+- AC-DEPLOY-016: operation의 `initiatedBy.automated` 비어 있음(사람이 시작). 상태 저장이 동기화보다 앞섰다.
+- AC-DEPLOY-010: rollout revision 9 → 10 한 번, `Synced`. **PASS.**
+- AC-DEPLOY-020(첫 동기화 뒤): 두 Secret의 uid·resourceVersion이 4-3 기록과 같고 추적 표지 없음, Application 리소스의 Secret 0건.
+- `migrate` 초기화 컨테이너는 "이미 있음, 건너뜀" NOTICE를 찍고 통과했다. 새 Pod 1개 `Running`·재시작 0. PSA `restricted` 아래에서 앱 Pod와 확인 Job이 처음 만들어져 통과했다.
+- `rollout undo`는 쓰지 않았다. 자동 동기화는 아직 꺼져 있다(4-5).
+- 미검증: 로그인한 뒤의 화면과 기능은 확인하지 않았다(사용자 확인 대상).
+
+### M4 4-5 PR 준비 (오케스트레이터 기록, 2026-12-09, 세션 57898f90)
+
+- 전제 확인: `origin/main`=B(`c428853`), `CD_ENABLED=true`, 서버 `Synced Healthy` B, `syncPolicy` 없음, operation `Succeeded`, Deployment revision 10·ready 1, Pod 재시작 0, PC의 `curl` `ok 200`.
+- 브랜치 `feat/SPEC-DEPLOY-001-auto-sync`를 `origin/main`에서 만들었다. `application.yaml`에 design.md §3.4의 켠 뒤 상태를 더했다.
+- 발견: `check-manifests.sh`는 통과했으나 `check-manifests-test.sh`가 68건 중 3건 실패했다. 시험이 실제 `application.yaml`을 처음 상태로 가정했다(`case_app_initial`의 단언, `enable_sync`의 끝에 덧붙이기). 4-5의 `deploy-check`(AC-DEPLOY-013 2단계)와 K2 뒤의 상태가 모두 통과해야 하므로, 사례마다 복사본의 `syncPolicy`를 지운 뒤 상태를 만들게 시험만 고쳤다. 검사 규칙은 바꾸지 않았다.
+- 고친 뒤(이 PC): `shellcheck` 종료 0, `check-manifests: ok`, `check-manifests-test` 켠 상태 68/0·끈 상태 68/0, `image-exists-test` 16/0, `bump-image-test` 45/0, `smoke-check-test` 15/0. GitHub의 `deploy-check`는 PR에서 확인한다.
+- sync에서 볼 것: AC-DEPLOY-013 1단계 ㉮의 "실제 `application.yaml`" 문구는 4-5 뒤에는 "실제 파일에서 `syncPolicy`를 지운 것"이 맞다(manager-spec 몫).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<run 단계 대기>_
