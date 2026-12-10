@@ -13,6 +13,8 @@ services:
       LITELLM_MODEL: "${LITELLM_MODEL:-}"
       LITELLM_API_KEY: "${LITELLM_API_KEY:-}"
       LITELLM_VISION_MODEL: "${LITELLM_VISION_MODEL:-}"
+      # 관리 화면 "계정 AI 모델"을 쓰는 계정의 이메일(쉼표 구분). 비우면 아무도 관리자가 아니다.
+      ADMIN_EMAILS: "${ADMIN_EMAILS:-}"
     # 도커 안에서 이 PC를 host.docker.internal로 부른다. 리눅스 도커 엔진에서도 같은 이름을 쓰려는 설정이다.
     extra_hosts:
       - "host.docker.internal:host-gateway"
