@@ -107,7 +107,7 @@ POST는 `revision`이 없어야 하고 PATCH는 있어야 한다. 어긋나면 4
 | `compose.yaml` | 명령을 바꾸지 않아 Dockerfile 기본 명령을 쓴다 | `compose.yaml:2-17` |
 | k3s init 컨테이너 | `node scripts/migrate-postgres.mjs` | `deploy/k3s/deployment.yaml:28` |
 | k3s 앱 컨테이너 | `node server.js` | `deploy/k3s/deployment.yaml:49` |
-| 배포 스크립트 | `deploy/k3s/deploy.sh <namespace> <registry/image:commit> [--render]` | `deploy/k3s/deploy.sh:5` |
+| 배포 스크립트(은퇴) | `deploy/k3s/deploy.sh`는 은퇴했다. 지금은 Argo CD가 `deploy/k3s`를 동기화한다(Argo CD 객체 `deploy/argocd`, 검사 `deploy/ci`) | SPEC-DEPLOY-001 |
 | GitHub Actions `ci.yml` | `Verify` 잡: `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:coverage` → `npm run build:node` → `npm run build`. `Docker build` 잡: 이미지 빌드와 빌드 컨텍스트 검사(레지스트리 업로드 없음) | `.github/workflows/ci.yml:26-110` |
 
 ## 7. 화면 안의 이벤트

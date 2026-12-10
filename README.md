@@ -177,38 +177,89 @@ kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node
 
 ## 미니서버 k3s 배포
 
-k3s에서 접근할 수 있는 PostgreSQL과 이미지 레지스트리가 필요합니다. 운영 DB를 가리키는 접속 정보는 네임스페이스의 Kubernetes Secret으로 전달합니다.
+운영은 Argo CD GitOps로 배포합니다. `main`에 병합하면 곧 운영 배포가 됩니다. 접속 지점, 계정, 주소, 포트 번호는 공개 저장소라 적지 않습니다. 서비스 주소는 `notebook.daeho.shop`입니다.
 
-### 이미지 빌드와 등록
+### 흐름
 
-레지스트리 로그인 후 저장소 루트에서 실행합니다. `REPO`를 사용 중인 레지스트리의 이미지 경로로 지정합니다.
+1. PR이 `main`에 병합되고 CI(`.github/workflows/ci.yml`)가 통과합니다.
+2. CD(`.github/workflows/cd.yml`)가 그 커밋의 이미지를 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`에 `sha-<40자리 커밋>` 태그로 올립니다. 같은 태그가 이미 있으면 다시 빌드하지 않고 그 이미지를 씁니다.
+3. CD가 `deploy/k3s/kustomization.yaml` 이미지 항목의 `newTag`·`digest` 두 줄을 바꾼 갱신 커밋을 `main`에 남깁니다. 이 커밋은 워크플로를 다시 부르지 않습니다.
+4. Argo CD가 `main`의 `deploy/k3s`를 읽어 `problem-notebook` 네임스페이스에 동기화합니다(자동 동기화, selfHeal 켬, prune 끔, 실패 시 다시 시도 3번).
+5. 새 Pod는 초기화 컨테이너가 DB 마이그레이션을 마친 뒤 시작하고, 동기화 뒤에는 확인 Job(`deploy/k3s/smoke-job.yaml`)이 상태 확인 경로를 봅니다.
 
-```sh
-REPO=registry.example.com/my-project/problem-notebook
-IMAGE="$REPO:$(git rev-parse HEAD)"
-git archive HEAD | docker build --tag "$IMAGE" -
-docker push "$IMAGE"
-```
+GitHub에는 클러스터 자격 증명이 없고, 클러스터에는 GitHub 쓰기 자격 증명이 없습니다. Argo CD는 Git의 `main`만 보고 CI 결과를 기다리지 않습니다.
 
-### 클러스터 설정과 적용
+### 사용자 단계 (github.com)
 
-1. `problem-notebook` 네임스페이스를 만듭니다.
-2. Git에 포함되지 않는 `.env.k3s`에 `DATABASE_URL`을 설정합니다. `DATABASE_URL`의 호스트에는 Pod에서 접근 가능한 운영 PostgreSQL 주소를 사용합니다.
-3. 프라이빗 이미지라면 k3s 노드의 레지스트리 인증을 설정하거나 Deployment의 Pod 설정에 네임스페이스 내 `imagePullSecrets`를 지정합니다.
-4. 아래 명령으로 대상 클러스터를 확인하고 적용합니다.
+- US-1 패키지 쓰기 권한: 프로필 → Packages → `problem-notebook` → Package settings → Manage Actions access → Add repository → `antam2010/problem-notebook`. 저장소를 추가한 것만으로는 올릴 수 없으니, 추가한 저장소의 Role을 반드시 Write로 바꿉니다.
+- US-2 자동 갱신 스위치: 저장소 Settings → Secrets and variables → Actions → Variables에서 저장소 변수 `CD_ENABLED`를 `true`로 둡니다(아래 K1).
+- US-3 Argo CD 화면: ssh 터널로 `argocd-server`의 HTTP NodePort를 자기 PC로 가져와 브라우저로 엽니다. 터널 목적지는 접속 지점의 `localhost`가 아니라 클러스터 노드 주소이고, HTTPS NodePort는 연결이 끊깁니다. 관리자 비밀번호는 사용자만 다룹니다.
+- US-4 화면 동기화: kubectl로 수동 동기화를 걸 수 없을 때 화면의 Sync 버튼을 누릅니다.
+- US-5 연습과 되돌리기: 되돌리기 PR 병합, `CD_ENABLED` 끄고 켜기, 수동 실행(`gh workflow run cd.yml` 또는 Actions 화면의 Run workflow 버튼)은 사용자가 직접 합니다. `cd.yml`에는 GitHub의 승인 단계가 없습니다.
+
+### 관리자 초기 설정 (한 번)
+
+1. `kubectl config current-context`로 대상 클러스터를 확인하고 `problem-notebook` 네임스페이스를 만듭니다.
+2. Git에 포함되지 않는 `.env.k3s`에 `DATABASE_URL`을 설정하고 Secret `problem-notebook`을 만듭니다. `DATABASE_URL`의 호스트에는 Pod에서 접근할 수 있는 운영 PostgreSQL 주소를 씁니다.
+3. 이미지를 받을 Secret `ghcr-pull`을 네임스페이스에 둡니다. Deployment와 확인 Job이 `imagePullSecrets`로 이 이름을 씁니다. 두 Secret은 Git과 Argo CD 밖에서 관리자만 다룹니다.
+4. 네임스페이스에 Pod Security `restricted` 라벨을 붙입니다.
+5. `deploy/argocd/appproject.yaml`과 `deploy/argocd/application.yaml`을 적용합니다. 두 객체는 Argo CD가 관리하지 않으므로, 이 파일을 고쳐 병합해도 클러스터에는 저절로 들어가지 않습니다. 고칠 때마다 관리자가 다시 적용합니다.
 
 ```sh
 kubectl config current-context
 kubectl create namespace problem-notebook
 kubectl -n problem-notebook create secret generic problem-notebook \
   --from-env-file=.env.k3s --dry-run=client -o yaml | kubectl apply -f -
-
-./deploy/k3s/deploy.sh problem-notebook "$IMAGE" --render
-./deploy/k3s/deploy.sh problem-notebook "$IMAGE"
-kubectl -n problem-notebook port-forward svc/problem-notebook 8080:80
+kubectl label --overwrite namespace problem-notebook pod-security.kubernetes.io/enforce=restricted
+kubectl apply -f deploy/argocd/appproject.yaml
+kubectl apply -f deploy/argocd/application.yaml
 ```
 
-`--render`는 클러스터를 변경하지 않고 YAML을 출력합니다. 실제 적용 시 초기화 컨테이너가 DB 마이그레이션을 완료한 뒤 앱이 시작됩니다. 서비스의 초기 접속은 포트 포워딩으로 할 수 있고, 브라우저의 운영 접속 경로는 사용하는 HTTPS Ingress 또는 프록시에 연결합니다.
+### 스위치
+
+| # | 스위치 | 끄면 | 바꾸는 사람 |
+| --- | --- | --- | --- |
+| K1 | 저장소 변수 `CD_ENABLED`. `true`일 때만 자동 실행이 갱신 커밋을 남깁니다 | 게시는 계속되지만 새 이미지가 `main`에 기록되지 않습니다. 다른 매니페스트 변경은 Argo CD가 계속 동기화하고, 수동 실행은 스위치와 관계없이 돕니다 | 사용자(github.com) |
+| K2 | Application의 자동 동기화. `spec.syncPolicy`에서 `automated`와 `retry`를 지워 끕니다 | Argo CD가 클러스터를 바꾸지 않고 selfHeal도 멈춥니다 | 관리자(kubectl). `deploy/argocd/application.yaml`도 같게 맞춥니다 |
+
+### 되돌리기
+
+R1과 R2는 같은 절차를 따릅니다.
+
+1. K1을 끕니다. 저장소 변수 `CD_ENABLED`를 `false`로 바꿉니다.
+2. 끝나지 않은 CD 실행이 없을 때까지 기다립니다. 아래 명령이 `0`이어야 합니다. 이미 대기에 들어간 갱신이 되돌린 뒤에 돌아 되돌림을 덮지 않게 하려는 것입니다.
+3. 되돌립니다.
+   - R1: 갱신 커밋을 `git revert`한 PR을 병합합니다. 이미지 항목만 바꾼 커밋이라 게시·갱신은 건너뛰고, Argo CD가 이전 이미지로 동기화합니다.
+   - R2: 이전 코드 커밋으로 고정 실행을 시작합니다. 이미지가 이미 있으면 다시 빌드하지 않습니다.
+4. 원인을 고친 커밋이 `main`에 들어온 뒤에만 K1을 다시 켭니다. 되돌린 이미지는 K1이 꺼져 있는 동안 유지됩니다. K1이 꺼진 동안 들어온 커밋은 자동으로 기록되지 않으므로, 고친 커밋은 수동 실행(`gh workflow run cd.yml --ref main -f commit=<고친 커밋의 40자리 SHA>`)으로 올리거나 K1을 켠 뒤의 다음 병합으로 올립니다.
+
+```sh
+gh run list --workflow cd.yml --json status --jq '[.[] | select(.status != "completed")] | length'
+gh workflow run cd.yml --ref main -f commit=<이전 코드 커밋의 40자리 SHA>
+```
+
+DB는 되돌리지 않습니다. 이전 이미지로 되돌리더라도 DB 스키마 변경은 따로 관리합니다.
+
+### 비상 절차
+
+1. 관리자가 K2로 자동 동기화를 끕니다. 자동 동기화가 켜진 동안에는 selfHeal이 손으로 바꾼 것을 Git대로 되돌립니다.
+2. `kubectl -n problem-notebook rollout undo deployment/problem-notebook`으로 이전 판으로 돌립니다.
+3. 원인을 고친 커밋이나 이미지 항목 되돌림으로 Git을 운영과 맞춥니다.
+4. 자동 동기화를 다시 켜고 Synced·Healthy를 확인합니다.
+
+장애 시 `kubectl -n problem-notebook logs deployment/problem-notebook -c migrate`로 마이그레이션 로그를 확인합니다.
+
+### 로컬 점검
+
+PR을 올리기 전에 매니페스트, Argo CD 객체, 워크플로를 검사합니다. CI의 `deploy-check` 잡도 같은 스크립트를 씁니다. `yq`와 `kubectl`(또는 `kustomize`)이 필요합니다.
+
+```sh
+deploy/ci/check-manifests.sh
+```
+
+모두 지키면 `check-manifests: ok`, 어기면 규칙마다 `check-manifests: FAIL <규칙>: <원인>` 줄이 나옵니다.
+
+### 첫 계정 만들기
 
 처음 배포한 뒤 로그인 계정을 만듭니다. 비밀번호는 실행하면 입력받습니다.
 
@@ -222,4 +273,3 @@ kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node
 kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/set-user-models.mjs you@example.com
 ```
 
-장애 시 `kubectl -n problem-notebook logs deployment/problem-notebook -c migrate`로 마이그레이션 로그를 확인합니다. 이전 이미지로 되돌리더라도 DB 스키마 변경은 별도로 관리합니다.

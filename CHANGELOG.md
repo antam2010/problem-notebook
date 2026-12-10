@@ -28,6 +28,13 @@
   - 계정별 설정을 담는 PostgreSQL 표 `assistant_models`(허용 목록 `text[]`와 고른 모델)와 마이그레이션 `drizzle-postgres/0005_assistant_models.sql`을 더했다. 계정을 지우면 설정도 함께 지워진다.
   - 모델 규칙 모듈 `runtime/assistant-models.ts`(이름 규칙, 목록 정리, 지금 쓰일 모델 정하기, LiteLLM 모델 목록 대조)와 시험 `runtime/assistant-models.test.ts`, `runtime/node/assistant-models.db.test.ts`를 더했다.
   - CI의 `Docker build` 잡에, 이미지 안에서 관리자 스크립트가 사용법을 출력하고 종료 코드 1로 끝나는지 보는 단계를 더했다.
+- 운영 배포를 Argo CD GitOps로 자동화했다(SPEC-DEPLOY-001). 요구사항 21개, 인수 기준 25개다. 2026-12-09부터 `main` 병합이 곧 운영 배포다.
+  - CD 워크플로 `.github/workflows/cd.yml`을 더했다. `main` push의 CI(`name: CI`)가 성공하면 `decide` → `publish` → `bump` 순서로 돈다. `publish`는 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`에 `sha-<40자리 커밋>` 태그가 있는지 먼저 확인하고, 없을 때만 빌드해 올린다. `bump`는 `deploy/k3s/kustomization.yaml` 이미지 항목의 `newTag`·`digest`를 바꾼 갱신 커밋을 `main`에 push한다. 수동 실행(`workflow_dispatch`, 입력 `commit`)으로 특정 코드 커밋을 고정할 수 있다.
+  - 자동 갱신 스위치로 저장소 변수 `CD_ENABLED`를 둔다. `true`일 때만 자동 실행이 갱신 커밋을 남기고, 수동 실행은 스위치와 관계없이 돈다.
+  - `deploy/ci/`에 배포 스크립트와 시험을 더했다. `check-manifests.sh`(매니페스트·Argo CD 객체·워크플로 검사), `image-exists.sh`(태그 존재 확인), `bump-image.sh`(갱신 판정과 순서 보호, push 다시 시도 3번), `test/`의 시험이다.
+  - Argo CD 객체 `deploy/argocd/appproject.yaml`(출처는 이 저장소, 대상은 `problem-notebook` 네임스페이스, 클러스터 범위 리소스 거부, 네임스페이스 리소스는 Deployment·Service·Ingress·Job만)과 `deploy/argocd/application.yaml`(이 저장소 `main`의 `deploy/k3s`, 자동 동기화 selfHeal 켬·prune 끔·retry 3번)을 더했다.
+  - `deploy/k3s/kustomization.yaml`, Ingress `deploy/k3s/ingress.yaml`(`notebook.daeho.shop`), 동기화 뒤 확인 Job `deploy/k3s/smoke-job.yaml`(Argo CD PostSync 훅)을 더했다.
+  - CI에 `deploy-check` 잡을 더했다. `deploy/ci/check-manifests.sh`로 매니페스트를 검사하고 읽기 권한만 쓴다.
 
 ### Changed
 
@@ -43,9 +50,18 @@
 - 로그인에 성공하면 페이지를 새로 읽어 첫 화면을 연다(`app/login/page.tsx`). 같은 탭에서 계정을 바꿀 때 앞 계정의 화면 상태를 새 계정 화면에 남기지 않기 위해서다. 앞 계정에서 저장 차례를 기다리던 "AI 모델" 선택은 로그인 화면에서 보내지 않는다(`app/prompt-settings.tsx`).
 - 운영 이미지(`Dockerfile`)에 관리자 스크립트와 모델 규칙 모듈을 넣고, `compose.yaml`에 스크립트 실행 명령을 주석으로 적었다.
 - `README.md`에 계정별 AI 모델 절과 로그인 뒤 새로 읽기 안내를 더하고, `problem-notebook-spec.md`를 v0.13으로 올렸으며, `.env.example`의 LiteLLM 설명에 기본 모델의 뜻을 적었다.
+- `deploy/k3s/deployment.yaml`을 운영 객체와 맞췄다. Pod에 `imagePullSecrets: ghcr-pull`과 운영에 있던 AppArmor 설정을 넣었다(SPEC-DEPLOY-001).
+- 배포 문서를 Argo CD GitOps 기준으로 고쳤다. `README.md`의 "미니서버 k3s 배포" 절(흐름, 사용자 단계, 관리자 초기 설정, 스위치 K1·K2, 되돌리기 R1·R2, 비상 절차, 로컬 점검, 첫 계정 만들기), `.moai/project/tech.md`·`product.md`·`structure.md`, `problem-notebook-spec.md` §5다. `tech.md` §3.9의 server-mini2 kustomize·자체 실행기·`v*` 태그 결정은 대체되었다는 기록으로 남겼다. 문서의 로그인 설명도 이메일·비밀번호 방식으로 고쳤다.
+
+### Removed
+
+- 손 배포 스크립트 `deploy/k3s/deploy.sh`를 은퇴시켰다. 비상시에는 README의 kubectl 절차를 쓴다(SPEC-DEPLOY-001).
 
 ### Security
 
+- `DATABASE_URL`이 잘못되었거나 연결에 실패할 때 서버 스크립트(`scripts/migrate-postgres.mjs`, `scripts/create-user.mjs`)와 앱 서버(`db/postgres/index.ts`의 `getConnection()`)가 비밀번호를 로그에 남기지 않는다. 지금까지는 해석하지 못한 주소가 오류 객체의 `input` 속성으로 통째로 로그에 찍혔고, 인코딩하지 않은 특수 문자가 든 비밀번호는 호스트 이름·DB 이름·옵션 이름으로 잘려 오류 문구에 섞일 수 있었다. 스크립트는 이제 연결하기 전의 실패에 오류 코드만, 연결한 뒤의 마이그레이션 실패에는 원인 문구와 SQLSTATE를 남기고 0이 아닌 코드로 끝난다. 앱 서버는 주소를 해석한 결과를 검사해, 해석하지 못하거나 비밀번호가 잘린 흔적이 있으면 주소 없이 퍼센트 인코딩을 안내하는 오류를 던진다. 정상 주소, 퍼센트 인코딩한 비밀번호, 여러 호스트 목록은 그대로 쓸 수 있다.
 - `.dockerignore`를 넓혔다. MoAI·Claude Code 도구 파일, 저장소 관리 파일, 루트 문서와 배포·예제 폴더, 생성물과 테스트 산출물, 그리고 어느 깊이에 있든 로컬 비밀 파일(`.env*`, `.dev.vars*`, `*.pem`)이 Docker 빌드 컨텍스트에 들어가지 않는다.
 - CI 워크플로는 저장소 읽기 권한(`contents: read`)만 쓰고 비밀값을 쓰지 않는다.
 - 계정별 모델 권한은 서버가 지킨다. 모델 저장은 로그인한 계정의 행에서 이름이 허용 목록에 있을 때만 바꾸는 갱신 문장 하나로 처리하고, 목록에 없거나 그 계정에 관리자 설정이 없으면 아무것도 바꾸거나 만들지 않고 400으로 거절한다. 텍스트 모델을 정할 수 없는 계정의 작업은 LiteLLM을 부르지 않고 실패하며, 기본 정리 모드 결과로 바꾸지 않는다.
+- CD 워크플로는 잡마다 권한을 따로 준다. 최상위는 `permissions: {}`이고, 쓰기 권한은 게시 잡의 `packages: write`와 갱신 잡의 `contents: write`뿐이다. 자격 증명은 `GITHUB_TOKEN` 하나이고 PAT·저장소 비밀값·자체 실행기를 쓰지 않는다. 빌드 단계에는 자격 증명이 없다(SPEC-DEPLOY-001).
+- 네임스페이스 `problem-notebook`에 Pod Security `restricted` 라벨을 적용했다. Secret `problem-notebook`·`ghcr-pull`은 Git과 Argo CD 밖에서 관리자만 다룬다(SPEC-DEPLOY-001).

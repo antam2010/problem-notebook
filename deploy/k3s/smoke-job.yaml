@@ -1,0 +1,119 @@
+# @MX:NOTE: [AUTO] PostSync 확인 Job(design.md §3.5). PSA restricted를 지키고 비밀값과 서비스 계정 토큰을 쓰지 않는다. Pod 라벨은 Service 선택자와 겹치면 안 된다(겹치면 확인 Pod가 Service 트래픽을 받는다). 확인 대상(주소와 경로)은 환경 변수에서만 읽는다.
+# @MX:SPEC: SPEC-DEPLOY-001
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: problem-notebook-smoke
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  # 실패한 Pod를 다시 띄우지 않는다. 다시 시도는 확인 코드 안에서 한다.
+  backoffLimit: 0
+  # Pod를 만들고 띄우는 시간까지 포함한 기한이다. 확인 코드는 최악 135초에 끝난다(design.md §3.5).
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        # Service 선택자 라벨과 다른 값이어야 한다.
+        app.kubernetes.io/name: problem-notebook-smoke
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: example.invalid/problem-notebook:unconfigured
+          command: ["node", "-e"]
+          # 확인 코드. 시험은 이 값만 꺼내 환경 변수로 대상을 주입해 돌린다(AC-DEPLOY-023).
+          args:
+            - |
+              // 동기화 뒤 확인(design.md §3.5). 확인 셋을 차례로 돌고, 확인마다 첫 시도 뒤 5번까지 다시 시도한다(모두 합쳐 6번).
+              // 출력은 확인마다 상태 줄 하나다. 응답 본문과 헤더는 출력하지 않는다.
+              const ATTEMPTS = 6;
+              const TIMEOUT_MS = 5000; // 시도마다 연결부터 응답을 다 받을 때까지
+              const RETRY_DELAY_MS = 3000; // 다시 시도하기 전에 기다리는 시간
+              const CHECKS = [
+                { name: "cluster-health", env: "SMOKE_CLUSTER_HEALTH_URL", body: "ok" },
+                { name: "public-health", env: "SMOKE_PUBLIC_HEALTH_URL", body: "ok" },
+                { name: "login-page", env: "SMOKE_LOGIN_URL", body: null }, // 상태 코드만 본다
+              ];
+              const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+              // 한 번 시도한다. 통과하면 null, 아니면 원인을 한 단어로 돌려준다.
+              async function attempt(url, expectedBody) {
+                try {
+                  const signal = AbortSignal.timeout(TIMEOUT_MS);
+                  // 3xx를 따라가지 않는다. 없는 경로는 로그인 화면으로 보내지므로 따라가면 200으로 보인다.
+                  const res = await fetch(url, { redirect: "manual", signal });
+                  const body = await res.text();
+                  if (res.status !== 200) return `http=${res.status}`;
+                  if (expectedBody !== null && body !== expectedBody) return "body-mismatch";
+                  return null;
+                } catch (err) {
+                  if (err && (err.name === "TimeoutError" || err.name === "AbortError")) return "timeout";
+                  const code = err && err.cause && err.cause.code;
+                  return typeof code === "string" ? code : "request-error";
+                }
+              }
+
+              async function check(item) {
+                let cause = "";
+                for (let n = 1; n <= ATTEMPTS; n += 1) {
+                  cause = await attempt(process.env[item.env], item.body);
+                  if (cause === null) {
+                    console.log(`smoke: ok ${item.name} attempts=${n}`);
+                    return true;
+                  }
+                  if (n < ATTEMPTS) await sleep(RETRY_DELAY_MS);
+                }
+                console.log(`smoke: FAIL ${item.name}: ${cause} attempts=${ATTEMPTS}`);
+                return false;
+              }
+
+              async function main() {
+                const missing = CHECKS.filter((item) => !process.env[item.env]).map((item) => item.env);
+                if (missing.length > 0) {
+                  console.log(`smoke: error missing-env ${missing.join(",")}`);
+                  return 2;
+                }
+                for (const item of CHECKS) {
+                  if (!(await check(item))) return 1;
+                }
+                return 0;
+              }
+
+              main().then(
+                (code) => process.exit(code),
+                () => {
+                  console.log("smoke: error unexpected");
+                  process.exit(1);
+                },
+              );
+          env:
+            # 확인 대상. 비밀값이 아니다.
+            - name: SMOKE_CLUSTER_HEALTH_URL
+              value: http://problem-notebook/api/healthz
+            - name: SMOKE_PUBLIC_HEALTH_URL
+              value: https://notebook.daeho.shop/api/healthz
+            - name: SMOKE_LOGIN_URL
+              value: https://notebook.daeho.shop/login
+          # 같은 이미지의 짧은 Node 작업이라 migrate init 컨테이너와 같은 값을 쓴다(로컬 측정 최대 RSS 약 84MiB).
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

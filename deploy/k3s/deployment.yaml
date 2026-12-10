@@ -16,12 +16,19 @@ spec:
         app.kubernetes.io/name: problem-notebook
     spec:
       automountServiceAccountToken: false
+      # 비공개 GHCR 이미지를 받는 Secret. 값은 Git 밖에서 관리자가 다룬다.
+      imagePullSecrets:
+        - name: ghcr-pull
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+        # 운영 Deployment(AS-1, last-applied 포함)에 있는 값이다. 빼면 첫 동기화에서 운영 Pod 설정이 바뀐다.
+        appArmorProfile:
+          type: Localhost
+          localhostProfile: k8s-default
       initContainers:
         - name: migrate
           image: example.invalid/problem-notebook:unconfigured

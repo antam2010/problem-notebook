@@ -1,0 +1,36 @@
+# Argo CD Application problem-notebook(design.md §3.4)
+#
+# 이 저장소 main의 deploy/k3s를 같은 클러스터의 problem-notebook 네임스페이스로 동기화한다. 프로젝트는 appproject.yaml의
+# problem-notebook이다. 저장소는 공개 HTTPS라 자격 증명을 두지 않는다.
+# deploy/ci/check-manifests.sh의 app-source·app-sync 규칙이 이 파일을 검사한다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: problem-notebook
+  namespace: argocd
+spec:
+  project: problem-notebook
+  source:
+    repoURL: https://github.com/antam2010/problem-notebook.git
+    path: deploy/k3s
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: problem-notebook
+  # @MX:NOTE: [AUTO] syncPolicy는 design.md §3.4의 두 상태 가운데 하나만 둔다. 처음 상태는 syncPolicy가 없다(automated·retry·syncOptions 모두 없음).
+  #   켠 뒤 상태(M4 4-5)는 이 주석 아래에 automated의 selfHeal: true·prune: false와 retry(limit 3, backoff 30s·factor 2·maxDuration 5m)를 둔다.
+  #   check-manifests.sh의 app-sync 규칙은 이 두 상태만 받고, prune: true나 한쪽만 있는 automated·retry는 거절한다.
+  #   prune은 끈다. 매니페스트 실수 하나로 운영 리소스가 지워질 수 있어서다(DR-5). selfHeal은 클러스터에서 손으로 바꾼 것을 Git대로 되돌린다.
+  #   그래서 비상시에는 먼저 자동 동기화를 끈다(K2: automated와 retry를 지워 처음 상태로). 클러스터 객체와 이 파일을 같이 맞춘다(design.md §5.3).
+  #   이 객체는 관리자가 kubectl로 적용하고 Argo CD가 관리하지 않는다. 이 파일을 고쳐 병합해도 클러스터에는 저절로 들어가지 않는다.
+  # @MX:SPEC: SPEC-DEPLOY-001
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    retry:
+      limit: 3
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -66,13 +66,13 @@
 | --- | --- | --- |
 | ChatGPT Sites | 여기서 개발하고 브라우저에서 미리보기 | 기존 Cloudflare Workers와 D1 실행 구성을 사용합니다. |
 | 로컬 PC | 로컬에서 개발하고 PostgreSQL 동작을 확인 | `compose.yaml`로 앱과 개발용 PostgreSQL을 띄웁니다. |
-| 미니서버 k3s | 실제 사용자가 접속하는 운영 환경 | Git 커밋으로 빌드한 앱 이미지를 k3s 매니페스트로 배포하고 운영 PostgreSQL에 연결합니다. |
+| 미니서버 k3s | 실제 사용자가 접속하는 운영 환경 | `main`에 병합된 커밋의 이미지를 Argo CD가 k3s에 배포하고 운영 PostgreSQL에 연결합니다. |
 
 - 로컬과 운영은 Next.js(Node.js) 앱과 Dockerfile을 공유할 수 있습니다. 로컬용 Compose와 운영용 k3s 매니페스트는 각 환경에서 따로 사용합니다. PostgreSQL 접속은 Drizzle ORM과 `DATABASE_URL`을 사용합니다.
-- 운영 배포안은 Git 커밋으로 컨테이너 이미지를 빌드하고 레지스트리에 등록한 뒤 k3s에서 그 이미지를 실행하는 방식입니다. 운영 PostgreSQL의 배치 위치, 레지스트리와 접근 경로는 미정입니다. 미니서버용 소스의 현재 로그인 방식은 단일 사용자 HTTP Basic입니다.
+- 운영 배포는 Argo CD GitOps입니다. `main`에 병합된 커밋의 CI가 성공하면 이미지를 비공개 GHCR 패키지 `ghcr.io/antam2010/problem-notebook`에 등록하고, 그 이미지를 `deploy/k3s/kustomization.yaml`에 기록한 커밋을 Argo CD가 k3s에 동기화합니다. 외부 접속 경로는 `notebook.daeho.shop`입니다. Node.js 런타임의 로그인은 이메일·비밀번호 방식입니다.
 - Sites의 D1, 로컬 PostgreSQL, 운영 PostgreSQL 데이터는 각 환경에 따로 저장됩니다. Sites 데이터를 운영에 옮기려면 원본 범위와 사용자 매핑을 확인한 뒤 이전합니다.
 
-세 환경은 같은 Git 소스의 화면과 입력 검증을 공유합니다. 빌드 시 Sites는 D1과 Sites 인증을, Node.js는 PostgreSQL과 HTTP Basic 인증을 선택합니다. 운영용 k3s 설정은 앱 Deployment, ClusterIP Service, 환경 변수용 Secret 참조, PostgreSQL 마이그레이션을 포함합니다. PostgreSQL 인스턴스, 이미지 레지스트리와 외부 접속 경로는 운영 환경에서 지정합니다.
+세 환경은 같은 Git 소스의 화면과 입력 검증을 공유합니다. 빌드 시 Sites는 D1과 Sites 인증을, Node.js는 PostgreSQL과 이메일·비밀번호 로그인을 선택합니다. 운영용 k3s 설정은 앱 Deployment, ClusterIP Service, Ingress, 동기화 뒤 확인 Job, 환경 변수용 Secret 참조, PostgreSQL 마이그레이션을 포함합니다. 운영 PostgreSQL 접속 정보는 Secret `problem-notebook`의 `DATABASE_URL`로 전달합니다.
 
 ## 6. AI 학습 도우미와 복습
 
