@@ -5,7 +5,7 @@ import { getDb } from "../../db/postgres";
 import { sessions, users } from "../../db/postgres/schema";
 import { hashPassword, verifyPassword } from "../../lib/password";
 import { readBody, respond, unauthorized } from "../http";
-import { createSession, currentSession, deleteSession } from "./auth";
+import { createSession, deleteSession, getAdminUser } from "./auth";
 import { cookieHeader, sessionCookie, sessionSeconds } from "./cookie";
 
 export const maxAttempts = 5;
@@ -21,9 +21,10 @@ function withCookie(response: Response, cookie: string) {
   return response;
 }
 
+// admin은 화면이 관리자 메뉴를 보일지 정하는 값이다. 권한은 관리자 API가 요청마다 다시 확인한다.
 export async function GET() {
-  const session = await currentSession();
-  return session ? respond({ email: session.email }) : unauthorized();
+  const user = await getAdminUser();
+  return user ? respond({ email: user.email, admin: user.admin }) : unauthorized();
 }
 
 export async function POST(request: Request) {

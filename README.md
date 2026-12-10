@@ -155,7 +155,41 @@ CI(`.github/workflows/ci.yml`)는 `main` push와 pull request마다 `npm ci` →
 - LiteLLM 키는 `LITELLM_API_KEY` 하나이므로, 관리자가 계정에 정하는 모델을 이 키로 모두 부를 수 있어야 합니다. LiteLLM이 그 모델의 요청을 거절하면 다른 모델로 다시 부르지 않고, 다른 실패와 같은 안내로 작업을 끝냅니다.
 - 관리자 설정으로 AI를 켤 수는 없습니다. `LITELLM_BASE_URL`이나 `LITELLM_MODEL`이 비어 있으면 모든 계정이 기본 정리 모드로 동작합니다.
 
-설정은 관리자 스크립트 `scripts/set-user-models.mjs`로 보고, 정하고, 지웁니다. `scripts/create-user.mjs`와 같은 방식으로 앱 컨테이너 안에서 실행합니다.
+설정은 관리자의 웹 화면이나 관리자 스크립트로 보고, 정하고, 지웁니다. 두 방법은 같은 DB 표와 같은 규칙을 씁니다.
+
+#### 웹 화면 "계정 AI 모델"
+
+관리자로 로그인하면 메뉴에 **계정 AI 모델**이 보입니다(휴대폰에서는 **더보기** 안). 계정마다 지금 쓰일 모델과 고른 모델을 보고, 쓸 모델을 체크한 뒤 기본 모델을 정해 저장하거나, 확인을 거쳐 기본 모델로 되돌립니다.
+
+- 체크 목록은 LiteLLM의 모델 목록(`/v1/models`)과 그 계정에 이미 있는 이름을 합친 것입니다. 목록을 읽지 못하면 이미 있는 이름만 보이며, 저장과 되돌리기는 할 수 있습니다.
+- LiteLLM 목록에 없는 이름이 있어도 저장하고 경고를 보여 줍니다.
+- 저장하면 그 계정의 목록을 통째로 바꿉니다. 사용자가 고른 모델이 새 목록에 있으면 그대로 두므로, 기본 모델을 바꿔도 그 계정의 지금 쓰일 모델은 바뀌지 않을 수 있습니다.
+- 계정 만들기와 비밀번호, 관리자 지정은 화면에 없습니다. 계정은 `scripts/create-user.mjs`로 만듭니다.
+
+#### 관리자 지정 (한 번)
+
+관리자는 서버 설정 `ADMIN_EMAILS`에 로그인 이메일을 적어 정합니다. 여럿이면 쉼표로 잇고, 대소문자와 앞뒤 공백은 무시합니다. 값이 없거나 비면 아무도 관리자가 아닙니다.
+
+미니서버(k3s)에서는 Secret `problem-notebook`에 키 하나만 더합니다. 다른 키는 그대로 남습니다. 이 기능을 처음 배포할 때는 `main`에 병합하기 전에 더해 두면, 배포로 새로 뜨는 Pod가 읽습니다.
+
+```sh
+kubectl -n problem-notebook patch secret problem-notebook --type merge \
+  -p '{"stringData":{"ADMIN_EMAILS":"you@example.com"}}'
+```
+
+Secret을 `--from-env-file`로 통째로 다시 만들면 그 파일에 없는 키가 지워지므로 쓰지 않습니다. 환경 변수는 Pod가 시작할 때만 읽히므로, 배포한 뒤에 값을 더하거나 바꾸면 다시 시작합니다.
+
+```sh
+kubectl -n problem-notebook rollout restart deploy/problem-notebook
+# 메뉴가 보이지 않으면 컨테이너에 들어간 값을 확인합니다.
+kubectl -n problem-notebook exec deploy/problem-notebook -c notebook -- printenv ADMIN_EMAILS
+```
+
+로컬(compose)에서는 `.env`에 `ADMIN_EMAILS=you@example.com`을 적고 `docker compose up -d`로 컨테이너를 다시 만듭니다.
+
+#### 관리자 스크립트
+
+`scripts/set-user-models.mjs`는 `scripts/create-user.mjs`와 같은 방식으로 앱 컨테이너 안에서 실행합니다. `ADMIN_EMAILS`가 없어도 쓸 수 있습니다.
 
 | 명령 | 하는 일 |
 | --- | --- |
@@ -272,4 +306,6 @@ kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node
 ```sh
 kubectl -n problem-notebook exec -it deploy/problem-notebook -c notebook -- node scripts/set-user-models.mjs you@example.com
 ```
+
+웹 화면에서 정하려면 [관리자 지정](#관리자-지정-한-번)을 한 번 해 둡니다.
 

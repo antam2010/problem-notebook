@@ -405,6 +405,24 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 .glossary-list { display: grid; gap: 12px; margin-top: 15px; }
 .glossary-card p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; color: var(--muted); }
 .prompt-loading { margin-top: 31px; }
+/* 계정 AI 모델(관리자 화면). 계정마다 카드 하나를 세로로 쌓고, 모델마다 한 줄에 체크와 기본 모델 단추를 둔다. */
+.admin-models { display: grid; gap: 18px; margin-top: 31px; max-width: 720px; }
+.admin-models-notice { color: #9e2935; line-height: 1.6; word-break: keep-all; }
+.admin-account { min-width: 0; padding: clamp(17px, 2vw, 25px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 3px 12px #4a24080a; }
+.admin-account .section-heading { flex-wrap: wrap; margin-bottom: 8px; }
+.admin-account h2 { min-width: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.admin-account-now { color: var(--muted); font-size: .9rem; line-height: 1.55; overflow-wrap: anywhere; }
+.admin-account fieldset { margin-top: 12px; gap: 12px; }
+.admin-account .form-actions { flex-wrap: wrap; }
+.admin-account .form-error { margin-top: 13px; }
+.admin-models-list { margin: 0; padding: 0; list-style: none; }
+.admin-models-list li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
+.admin-models-list label { display: flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer; }
+.admin-models-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.admin-models-name span { min-width: 0; }
+.admin-models-name small { display: block; color: var(--muted); font-size: .8125rem; }
+.admin-models-default { flex-shrink: 0; font-size: .875rem; }
+.admin-models-list input { width: 18px; height: 18px; flex-shrink: 0; margin: 0; accent-color: var(--accent); }
 .prompt-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; margin-top: 31px; }
 .prompt-note { grid-column: 1 / -1; color: var(--muted); line-height: 1.6; word-break: keep-all; }
 /* "AI 모델" 고르기도 안내 문단처럼 전체 폭이다. 결과 줄은 고르기 바로 아래에 두고, 실패 줄은 성공 줄(.study-message)과 같은 간격을 둔다. */

@@ -87,6 +87,13 @@ spec:
                   name: problem-notebook
                   key: LITELLM_VISION_MODEL
                   optional: true
+            # 관리 화면 "계정 AI 모델"을 쓰는 관리자의 이메일(쉼표 구분). 없으면 아무도 관리자가 아니다.
+            - name: ADMIN_EMAILS
+              valueFrom:
+                secretKeyRef:
+                  name: problem-notebook
+                  key: ADMIN_EMAILS
+                  optional: true
           ports:
             - name: http
               containerPort: 3000

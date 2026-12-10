@@ -2,7 +2,7 @@
 import MobileStart from "./mobile-start";
 
 import {
-  BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, SlidersHorizontal, X,
+  BookA, BookOpen, CalendarDays, FileText, GraduationCap, Plus, SlidersHorizontal, UserCog, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,8 @@ import { AssistantResume } from "./study-assistant";
 import { GlossaryPanel } from "./glossary";
 import StudyPanels from "./study-panels";
 import PromptSettings from "./prompt-settings";
+import AdminModels from "./admin-models";
+import { adminPageId, isAdminSession, menuPages } from "./admin-models-model";
 import type { Course, Exam, Study } from "./study-model";
 import { canSignOut, hasPromptSettings } from "@notebook-runtime/account";
 
@@ -27,9 +29,11 @@ const navigation = [
   { id: "courses", label: "강의", title: "강의", icon: GraduationCap, description: "강의를 기록하고 관련 시험을 한곳에서 확인하세요." },
   { id: "glossary", label: "용어사전", title: "용어사전", icon: BookA, description: "용어와 뜻을 등록하고, 강의와 시험에서 바로 확인하세요." },
   { id: "prompts", label: "AI 지시문", title: "AI 지시문", icon: SlidersHorizontal, description: "AI 도우미가 따르는 지시문을 고치고, 언제든 기본값으로 되돌리세요." },
+  { id: adminPageId, label: "계정 AI 모델", title: "계정 AI 모델", icon: UserCog, description: "계정마다 쓸 수 있는 AI 모델과 기본 모델을 정하세요." },
 ] as const;
 // Sites 판은 AI가 늘 꺼져 있어 지시문 메뉴를 보여 주지 않는다.
-const pages = navigation.filter((page) => hasPromptSettings || page.id !== "prompts");
+// 관리자 메뉴는 세션 확인 뒤에 menuPages로 거른다.
+const runtimePages = navigation.filter((page) => hasPromptSettings || page.id !== "prompts");
 
 type View = (typeof navigation)[number]["id"];
 const emptyStudy: Study = { courses: [], exams: [] };
@@ -46,7 +50,12 @@ export default function Notebook() {
   // 860px 이하에서 편집 패널이 보여 주는 단계(1 문제, 2 답). 패널을 닫아도 그대로 두고,
   // 새로 작성을 시작할 때(resetEditor·editNote) 1로 돌린다.
   const [phoneStep, setPhoneStep] = useState<1 | 2>(1);
-  const [view, setView] = useState<View>("notes");
+  const [requestedView, setView] = useState<View>("notes");
+  // 세션 확인이 관리자라고 답하기 전에는 관리자 메뉴와 화면을 보이지 않는다.
+  const [admin, setAdmin] = useState(false);
+  const pages = menuPages(runtimePages, admin);
+  // 주소에 #accounts가 있어도 관리자가 아니면 문제 화면이다.
+  const view: View = requestedView === adminPageId && !admin ? "notes" : requestedView;
   // 앱 안에서 화면을 옮긴 뒤에는 모바일 첫 화면이 새 메모로 넘기지 않는다.
   const [movedInApp, setMovedInApp] = useState(false);
   const [study, setStudy] = useState<Study>(emptyStudy);
@@ -157,7 +166,7 @@ export default function Notebook() {
   useEffect(() => {
     function syncView() {
       const location = window.location.hash.slice(1);
-      setView(pages.find((page) => page.id === location)?.id ?? "notes");
+      setView(runtimePages.find((page) => page.id === location)?.id ?? "notes");
     }
     syncView();
     function moveView() {
@@ -171,6 +180,7 @@ export default function Notebook() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 해시로 화면을 맞추고 문제·학습 목록을 처음 불러온다. setState는 await 뒤에만 있다
     void refresh();
     void refreshStudy();
+    void isAdminSession(() => apiRequest("session")).then(setAdmin);
     function onVisibilityChange() {
       if (document.visibilityState === "visible") {
         void refresh();
@@ -472,7 +482,7 @@ export default function Notebook() {
             <p>{currentPage.description}</p>
           </header>
           {view === "notes" && <AssistantResume />}
-          {view === "prompts" ? <PromptSettings /> : view === "glossary" ? <GlossaryPanel /> : view !== "notes" ? <StudyPanels key={view} view={view} study={study} notes={notes}
+          {view === adminPageId ? <AdminModels /> : view === "prompts" ? <PromptSettings /> : view === "glossary" ? <GlossaryPanel /> : view !== "notes" ? <StudyPanels key={view} view={view} study={study} notes={notes}
             loading={studyLoading} error={studyError} retry={() => { void refreshStudy(); void refresh(); }}
             courseFilter={courseFilter} setCourseFilter={setCourseFilter} examFocus={examFocus} setExamFocus={setExamFocus}
             openCourseExams={openCourseExams} openNote={openNote} addExamNote={addExamNote} onSaved={onStudySaved} onDeleted={onStudyDeleted} />

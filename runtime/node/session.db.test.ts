@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "../../db/postgres";
 import { sessions, users } from "../../db/postgres/schema";
 import { hashPassword } from "../../lib/password";
@@ -39,6 +39,11 @@ async function signedIn() {
 describe.skipIf(!hasDatabase)("로그인과 세션 (PostgreSQL)", () => {
   beforeEach(() => {
     jar.token = undefined;
+    delete process.env.ADMIN_EMAILS;
+  });
+
+  afterEach(() => {
+    delete process.env.ADMIN_EMAILS;
   });
 
   afterAll(closeDatabase);
@@ -52,9 +57,25 @@ describe.skipIf(!hasDatabase)("로그인과 세션 (PostgreSQL)", () => {
     expect(response.headers.get("set-cookie")).toContain("Path=/; HttpOnly; Secure; SameSite=Lax");
     jar.token = tokenOf(response);
     expect(await getNotebookUser()).toEqual({ userId: id });
-    expect(await (await GET()).json()).toEqual({ email });
+    expect(await (await GET()).json()).toEqual({ email, admin: false });
     const [row] = await getDb().select().from(sessions).where(eq(sessions.userId, id));
     expect(row.tokenHash).not.toBe(jar.token);
+  });
+
+  it("세션 확인은 ADMIN_EMAILS에 적힌 계정만 admin: true로 알린다", async () => {
+    const admin = await signedIn();
+    const adminToken = jar.token;
+    const other = await signedIn();
+    process.env.ADMIN_EMAILS = ` ${admin.email.toUpperCase()} , `;
+
+    expect(await (await GET()).json()).toEqual({ email: other.email, admin: false });
+    jar.token = adminToken;
+    expect(await (await GET()).json()).toEqual({ email: admin.email, admin: true });
+
+    for (const value of ["", " , "]) {
+      process.env.ADMIN_EMAILS = value;
+      expect(await (await GET()).json()).toEqual({ email: admin.email, admin: false });
+    }
   });
 
   it("틀린 비밀번호와 없는 계정은 같은 401을 받고 쿠키를 받지 않는다", async () => {
