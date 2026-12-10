@@ -2,7 +2,7 @@
 id: SPEC-ASSIST-004
 title: "관리자 화면에서 계정별 AI 모델 지정 — ADMIN_EMAILS로 관리자를 정하고, 웹에서 허용 모델과 기본 모델을 바꾸기"
 version: "0.1.1"
-status: in-progress
+status: implemented
 created: 2026-12-10
 updated: 2026-12-10
 author: antam2010

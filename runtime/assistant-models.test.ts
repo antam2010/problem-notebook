@@ -211,6 +211,12 @@ describe("LiteLLM 모델 이름 목록", () => {
     expect(new Headers(calls[0].init?.headers).get("Authorization")).toBe("Bearer test-key");
   });
 
+  it("저장할 수 없는 이름은 후보에서 뺀다", async () => {
+    const { send } = fakeLiteLLM(modelList("auto", "*", "openai/*", "openai/gpt-4o"));
+
+    expect(await modelNames(server, send)).toEqual(["auto", "openai/gpt-4o"]);
+  });
+
   it("키가 없으면 Authorization 머리글을 붙이지 않는다", async () => {
     const { send, calls } = fakeLiteLLM(modelList("auto"));
 

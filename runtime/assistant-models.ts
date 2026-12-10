@@ -80,7 +80,8 @@ export async function modelNames({ url, key }: { url?: string; key?: string }, s
       cache: "no-store", signal: AbortSignal.timeout(10_000), headers: key ? { Authorization: "Bearer " + key } : {},
     });
     if (!response.ok) return null;
-    return [...listedNames(await response.json())] as string[];
+    // 이름 규칙에 맞지 않는 항목(openai/* 같은 묶음)은 저장할 수 없으므로 후보에서 뺀다.
+    return [...listedNames(await response.json())].filter(isModelName);
   } catch {
     return null;
   }

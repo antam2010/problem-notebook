@@ -6,6 +6,7 @@
 
 ### Added
 
+- 관리자가 웹에서 계정별 AI 모델을 정하는 "계정 AI 모델" 화면을 더했다(SPEC-ASSIST-004). 서버 설정 `ADMIN_EMAILS`에 적은 이메일만 관리자이고, 값이 없으면 아무도 관리자가 아니다. 계정별 허용 모델과 기본 모델을 저장하거나 기본값으로 되돌린다. 미니서버(Node.js)에만 있다.
 - 로드맵 ① 기반 정리(SPEC-INFRA-001)를 마쳤다. 인수 기준 16개를 모두 통과했다(작업 트리에서 확인한 15개, 첫 push 뒤 CI에서 확인한 1개).
 - Vitest 5.1.2와 `@vitest/coverage-v8` 5.1.2로 테스트 환경을 만들었다. 두 패키지는 정확한 판으로 고정했다. 설정은 Sites 빌드 설정을 불러오지 않는 독립 파일 `vitest.config.ts`이고, 공통 준비 코드는 `test/`에 있다.
 - 테스트 명령을 더했다. `npm test`는 DB 없이 돌고, `TEST_DATABASE_URL`이 없으면 DB 테스트를 건너뛴다는 경고를 한 번 보인다. `npm run test:coverage`는 커버리지를 함께 재고, `npm run test:db`는 일회용 PostgreSQL 18 컨테이너를 띄워 DB 테스트까지 돌린다.
