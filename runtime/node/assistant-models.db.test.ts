@@ -458,14 +458,15 @@ describe.skipIf(!hasDatabase)("계정별 AI 모델 (PostgreSQL)", () => {
     });
 
     it("AC-006: 가입되지 않은 이메일은 거절하고 설정 행을 만들지 않는다", async () => {
-      const count = async () => (await getDb().select({ owner: assistantModels.owner }).from(assistantModels)).length;
-      const before = await count();
+      // 다른 시험 파일이 같은 표에 동시에 줄을 넣으므로 전체 줄 수 대신, 이 실행에서만 쓰는 이름이 들어간 줄이 없는지 본다.
+      const model = newOwner("ghost");
 
-      const run = script(["ghost@example.com", "auto"]);
+      const run = script(["ghost@example.com", model]);
 
       expect(run.status, run.output).toBe(1);
       expect(run.output).toContain("가입된 계정이 없어요");
-      expect(await count()).toBe(before);
+      const rows = await getDb().select({ allowed: assistantModels.allowed }).from(assistantModels);
+      expect(rows.filter((row) => row.allowed.includes(model))).toEqual([]);
     });
 
     const twentyOne = Array.from({ length: 21 }, (_, index) => "model-" + index).join(",");
