@@ -5,7 +5,7 @@
 // 영문·숫자로 시작하고 영문·숫자와 . _ - : / @만 써서 128자까지다. 대소문자를 구분한다.
 // : / @는 openai/gpt-4o, llama3:8b 같은 이름 때문에 허용한다.
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
-const maxModels = 20;
+export const maxModels = 20;
 
 export function isModelName(value: unknown): value is string {
   return typeof value === "string" && namePattern.test(value);
@@ -68,5 +68,20 @@ export async function modelWarnings(models: string[], { url, key }: { url?: stri
       .map((name) => `LiteLLM 모델 목록에 ${name} 이름이 없어요. 오타인지 확인해 주세요(목록에서 숨긴 모델은 그대로 부를 수 있어요).`);
   } catch {
     return ["LiteLLM 모델 목록을 확인하지 못했어요. 모델 이름이 맞는지 나중에 확인해 주세요."];
+  }
+}
+
+// 관리 화면의 모델 후보인 LiteLLM 모델 이름. 읽지 못하면(주소 없음, 연결 실패, 10초 초과, 오류 응답, 다른 모양) null이다.
+// 이유는 돌려주지 않는다. LiteLLM의 오류 문구에는 주소가 담길 수 있다.
+export async function modelNames({ url, key }: { url?: string; key?: string }, send: typeof fetch = fetch): Promise<string[] | null> {
+  if (!url?.trim()) return null;
+  try {
+    const response = await send(modelsEndpoint(url), {
+      cache: "no-store", signal: AbortSignal.timeout(10_000), headers: key ? { Authorization: "Bearer " + key } : {},
+    });
+    if (!response.ok) return null;
+    return [...listedNames(await response.json())] as string[];
+  } catch {
+    return null;
   }
 }
