@@ -63,7 +63,7 @@ DB 시험의 증거는 `npm run test:db`의 임시 PostgreSQL 18에서 돈 결�
 | 011 5 | PASS | `npm run build:node`, `npm run build` | 종료 0, 0. Node 빌드에 `ƒ /api/admin/models`. Sites 빌드에는 404 처리기만 있고 `관리자만 쓸 수 있어요`는 없다 |
 | 011 6 | PASS | `deploy/ci/check-manifests.sh`, `bash deploy/ci/test/check-manifests-test.sh` | `check-manifests: ok`, `요약: 통과 68, 실패 0` |
 | 011 7 | PASS | `kubectl kustomize deploy/k3s` + `yq` | `ADMIN_EMAILS` ← Secret `problem-notebook` 키 `ADMIN_EMAILS`, `optional: true` |
-| 012 화면 | PASS-WITH-DEBT | 헤드리스 크롬 CDP(아래) | 34개 줄 모두 PASS. 손 확인과 compose는 하지 않았다 |
+| 012 화면 | PASS-WITH-DEBT | 헤드리스 크롬 CDP(아래) | 35개 줄 모두 PASS. 손 확인과 compose는 하지 않았다 |
 
 ### AC-ASSIST-004-012 화면 확인
 
@@ -110,7 +110,7 @@ cross_platform_build:
   build_node: pass
   build_sites: pass
   docker_build: pass
-total_run_phase_files: 28  # SPEC 문서 4개 포함
+total_run_phase_files: 27  # SPEC 문서 4개 포함
 m1_to_mN_commit_strategy: milestone-per-commit
 ```
 
