@@ -13,5 +13,5 @@ resources:
 images:
   - name: example.invalid/problem-notebook
     newName: ghcr.io/antam2010/problem-notebook
-    newTag: sha-318c802bd3b03095358037d71e800e84ea74d607
-    digest: sha256:293d0c511d0e6700bab54f3d52ab49fe34273d845c1c837b92b4a40e8c112f80
+    newTag: sha-dca824afb3ed71ef63e3aaaa53515c6ced4d5d4d
+    digest: sha256:51a7d6de13097235223e8f1c79270c541cc9a625c2281af3a8c535afe57b4dab
