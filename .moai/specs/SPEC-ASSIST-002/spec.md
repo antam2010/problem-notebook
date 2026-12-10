@@ -2,9 +2,9 @@
 id: SPEC-ASSIST-002
 title: "AI 학습 도우미 한 번에 정리하기 — AI가 채운 값 표시, 다시 요청 메뉴, 도우미 창 개편"
 version: "0.1.0"
-status: draft
+status: implemented
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-10
 author: antam2010
 priority: P2
 phase: "v0.3.0 target"

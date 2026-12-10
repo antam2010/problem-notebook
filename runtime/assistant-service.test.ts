@@ -5,7 +5,7 @@ import type { Store } from "./assistant-store";
 
 // AI 상태 확인 경로는 로그인이 필요하고 저장소를 건드리지 않는다.
 function handlers(user: { userId: string } | null, ai: boolean, up: boolean) {
-  const available = vi.fn(async () => up);
+  const available = vi.fn(async (_owner: string) => up);
   const { GET } = assistantHandlers({
     user: async () => user,
     store: () => { throw new Error("상태 확인은 저장소를 쓰지 않는다"); },
@@ -26,9 +26,11 @@ describe("AI 상태 확인", () => {
   });
 
   it.each([true, false])("AI 설정이 있으면 모델 확인 결과(%s)를 알려 준다", async (up) => {
-    const { status } = handlers({ userId: "u" }, true, up);
+    const { available, status } = handlers({ userId: "u" }, true, up);
 
     expect(await (await status()).json()).toEqual({ ai: true, up });
+    // 계정마다 쓸 모델이 달라 로그인한 계정을 넘긴다.
+    expect(available).toHaveBeenCalledWith("u");
   });
 
   it("AI 설정이 없으면 모델을 확인하지 않는다", async () => {

@@ -91,6 +91,23 @@ jobs:
       - name: Build image
         run: docker build --tag problem-notebook:ci .
 
+      # 관리자 스크립트나 그 규칙 모듈의 COPY가 빠지면 운영에서 모듈을 찾지 못한다(SPEC-ASSIST-003).
+      # 인자 없이 실행하면 DB에 연결하기 전에 사용법을 알리고 종료 코드 1로 끝나야 한다.
+      - name: Check admin script in image
+        run: |
+          status=0
+          output="$(docker run --rm problem-notebook:ci node scripts/set-user-models.mjs 2>&1)" || status=$?
+          echo "$output"
+          if ! grep -q "사용법" <<<"$output"; then
+            echo "usage message is missing: the script did not start in the image"
+            exit 1
+          fi
+          if [ "$status" -ne 1 ]; then
+            echo "expected exit code 1, got $status"
+            exit 1
+          fi
+          echo "admin script OK"
+
       # 빌드 단계 이미지 안에서, 뺀 파일이 들어오지 않았고 next build에 필요한 파일은 남았는지 확인한다.
       - name: Check build context
         run: |

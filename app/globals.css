@@ -317,7 +317,7 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 .list-toolbar .primary { white-space: nowrap; }
 .study-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-bottom: 16px; }
 .study-filters > :only-child { grid-column: 1 / -1; }
-.study-filters select, .study-editor select, .editor select {
+.study-filters select, .study-editor select, .editor select, .prompt-model select {
   appearance: none; border: 1px solid var(--line); border-radius: 9px; font: inherit; color: var(--ink);
   padding: 10px 36px 10px 12px;
   background: linear-gradient(45deg, transparent 50%, #6a5f57 50%) right 18px center / 5px 5px no-repeat,
@@ -400,13 +400,17 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 }
 
 .exam-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.editor select { display: block; width: 100%; min-width: 0; min-height: 43px; margin-top: 7px; font-size: 1rem; font-weight: 450; }
+.editor select, .prompt-model select { display: block; width: 100%; min-width: 0; min-height: 43px; margin-top: 7px; font-size: 1rem; font-weight: 450; }
 
 .glossary-list { display: grid; gap: 12px; margin-top: 15px; }
 .glossary-card p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; color: var(--muted); }
 .prompt-loading { margin-top: 31px; }
 .prompt-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; margin-top: 31px; }
 .prompt-note { grid-column: 1 / -1; color: var(--muted); line-height: 1.6; word-break: keep-all; }
+/* "AI 모델" 고르기도 안내 문단처럼 전체 폭이다. 결과 줄은 고르기 바로 아래에 두고, 실패 줄은 성공 줄(.study-message)과 같은 간격을 둔다. */
+.prompt-model { grid-column: 1 / -1; }
+.prompt-model label { display: block; font-size: .9rem; font-weight: 750; }
+.prompt-model .form-error { margin-top: 13px; }
 .prompt-settings .section-heading { margin-bottom: 6px; }
 .prompt-hint { color: var(--muted); font-size: .875rem; line-height: 1.55; word-break: keep-all; }
 .prompt-settings fieldset { gap: 10px; }
@@ -419,7 +423,7 @@ body:has(dialog.sheet[open], dialog.editor-panel[open]) { overflow: hidden; }
 .prompt-settings :is(.prompt-list, .prompt-back) { display: none; }
 @media (max-width: 860px) {
   .prompt-settings[data-view="list"] .editor,
-  .prompt-settings[data-view="detail"] :is(.prompt-note, .prompt-list, .editor:not([data-open])) { display: none; }
+  .prompt-settings[data-view="detail"] :is(.prompt-note, .prompt-model, .prompt-list, .editor:not([data-open])) { display: none; }
   /* 목록. 카드 하나에 지시문마다 한 줄(제목과 쓰임, 저장 전·상태 표시, 화살표)을 둔다. 줄은 버튼이라 누르면 상세가 열린다.
      포커스 테두리는 줄 안쪽에 그려 이웃 줄과 카드 테두리를 덮지 않게 하고, 카드 안쪽 모서리(13px)를 따라 둥글린다. */
   .prompt-settings[data-view="list"] .prompt-list {
