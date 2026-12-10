@@ -231,7 +231,7 @@ describe("LiteLLM 모델 이름 목록", () => {
     { name: "JSON이 아닌 응답", body: "<html>", status: 200 },
     { name: "data가 없는 응답", body: { models: [] }, status: 200 },
     { name: "id가 글이 아닌 항목", body: { data: [{ id: 1 }] }, status: 200 },
-  ])("$name은 null이다", async ({ body, status }) => {
+  ])("$name: null이다", async ({ body, status }) => {
     expect(await modelNames(server, fakeLiteLLM(body, status).send)).toBeNull();
   });
 
