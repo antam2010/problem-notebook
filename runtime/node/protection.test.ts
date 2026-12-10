@@ -38,4 +38,14 @@ describe("protect", () => {
       expect(protect(request("/api/notes", { method: "POST", headers: { cookie, origin } })).status).toBe(403);
     }
   });
+
+  it("다른 사이트에서 온 관리자 API의 저장과 되돌리기는 403이다", () => {
+    for (const method of ["PUT", "DELETE"]) {
+      for (const origin of ["https://evil.test", "null"]) {
+        expect(protect(request("/api/admin/models", { method, headers: { cookie, origin } })).status).toBe(403);
+      }
+      expect(passed(protect(request("/api/admin/models", { method, headers: { cookie, origin: "https://notebook.test" } })))).toBe(true);
+    }
+    expect(protect(request("/api/admin/models")).status).toBe(401);
+  });
 });
